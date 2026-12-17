@@ -252,6 +252,12 @@ if(MSVC)
     )
 else()
     target_compile_options(ReiPan PRIVATE -w -fpermissive)
+    if(ANDROID)
+        # clang treats brace-init narrowing (int -> u_char etc.) as a hard error
+        # by default; the PS2-era source relies on implicit truncation that GCC
+        # and MSVC allowed.  Demote it back to a (suppressed) warning.
+        target_compile_options(ReiPan PRIVATE -Wno-c++11-narrowing -Wno-narrowing)
+    endif()
 endif()
 
 # ---- Android APK packaging ------------------------------------------------
