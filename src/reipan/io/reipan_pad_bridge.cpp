@@ -5,6 +5,7 @@
 #include "../reipan_ui/reipan_ui.h"
 
 #include "album/prg/album.h"           // AlbumIngameFlagGet
+#include "ingame/ingame_wrk.h"         // ingame_wrk (plyr_wrk may be null outside play)
 #include "ingame/photo/finder_view.h"  // HudIsViewOn (the viewfinder is up)
 
 #include <SDL3/SDL.h>
@@ -35,7 +36,18 @@ int MikuPan_KeyProfileUsesFinderShoulderToggle(void) { return 0; }
 int MikuPan_KeyProfileSwapsFinderSticks(void) { return 0; }
 void MikuPan_ClearGameplayInput(void) {}
 
-int ReiPan_PadBridgeIsFinder(void) { return HudIsViewOn() ? 1 : 0; }
+int ReiPan_PadBridgeIsFinder(void)
+{
+    // HudIsViewOn() -> PHOTO_MODE_WRK::GetViewAlpha() dereferences
+    // ingame_wrk.plyr_wrk->flags, and plyr_wrk is null on the title screen and
+    // until the player work is created -- calling it there crashed (SIGSEGV).
+    // Outside play there is no viewfinder anyway, so short-circuit first.
+    if (!ReiPan_PadBridgeInGame())
+        return 0;
+    if (ingame_wrk.plyr_wrk == nullptr)
+        return 0;
+    return HudIsViewOn() ? 1 : 0;
+}
 int ReiPan_PadBridgeInGame(void) { return AlbumIngameFlagGet() ? 0 : 1; }
 
 const char *MikuPan_Translate(const char *text)
