@@ -152,6 +152,19 @@ int ReiPan_InputTouchGameplayActive(void)
     return AcceptGamepadTaps() ? 1 : 0;
 }
 
+int ReiPan_InputTouchPadActive(void)
+{
+    /* The touch pad is a UI overlay, not a device: it is live whenever the
+     * player could be driving the game by hand (focused, nothing suppressing
+     * input, overlay menu closed, pad unlocked).  The story-phase check in
+     * AcceptGamepadTaps is deliberately omitted so the pad keeps working on
+     * the title screen and inside the game's own menus, not only in play. */
+    return (s_window_focused && !s_suppressed &&
+            !ReiPanUi::MainMenuBarVisible() && !IsPadLocked(0))
+               ? 1
+               : 0;
+}
+
 static void SampleGamepadButtons()
 {
     if (!s_gamepad || !AcceptGamepadTaps())

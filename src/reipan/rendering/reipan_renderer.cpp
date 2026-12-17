@@ -10621,6 +10621,12 @@ void CreateWindowAndDevice(void *ok)
         return;
     }
 
+#ifdef __ANDROID__
+    /* Phones have no window manager to place a floating window in: start the
+     * app fullscreen (borderless maps to SDL_SetWindowFullscreen(true) inside
+     * ApplyWindowMode) regardless of the saved desktop window mode. */
+    g_window_mode = REIPAN_WINDOW_MODE_BORDERLESS;
+#endif
     /* Before the device claims the window, so the swapchain is created at the
      * final size rather than at the windowed one and immediately resized. */
     ApplyWindowMode();

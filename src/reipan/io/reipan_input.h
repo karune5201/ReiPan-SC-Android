@@ -131,6 +131,13 @@ void ReiPan_InputClearKeyboard(void);
 // reipan_android_touch.cpp only feeds the engine while this is true.
 int ReiPan_InputTouchGameplayActive(void);
 
+// Android touch overlay, looser than the gameplay test: 1 whenever the pad may
+// drive the game at all (window focused, no suppression, no overlay menu, not
+// locked).  Unlike ReiPan_InputTouchGameplayActive this does not require a
+// specific story-phase leaf, so the on-screen pad also works on the title and
+// in-game menus instead of vanishing there.
+int ReiPan_InputTouchPadActive(void);
+
 // 1 if logical button `index` (0..15) is currently held by any of its sources.
 int ReiPan_InputButtonHeld(int index);
 

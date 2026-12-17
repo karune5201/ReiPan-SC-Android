@@ -1,8 +1,12 @@
 package org.reipan;
 
+import android.os.Build;
 import android.os.Bundle;
 import android.content.Intent;
 import android.net.Uri;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import org.libsdl.app.SDLActivity;
 
 public final class GameActivity extends SDLActivity {
@@ -122,6 +126,42 @@ public final class GameActivity extends SDLActivity {
         CrashLog.write("Entering SDLActivity.onCreate");
         super.onCreate(state);
         CrashLog.write("SDLActivity.onCreate returned");
+        applyImmersiveFullscreen();
+    }
+
+    /** Hide the status bar and navigation bar and keep them hidden, so the
+     *  game fills the whole screen (edge-to-edge, swipe-to-reveal only). */
+    private void applyImmersiveFullscreen() {
+        try {
+            final View decor = getWindow().getDecorView();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                getWindow().setDecorFitsSystemWindows(false);
+                final WindowInsetsController controller = getWindow().getInsetsController();
+                if (controller != null) {
+                    controller.hide(WindowInsets.Type.systemBars());
+                    controller.setSystemBarsBehavior(
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                }
+            } else {
+                decor.setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                | View.SYSTEM_UI_FLAG_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            }
+            CrashLog.write("Immersive fullscreen applied");
+        } catch (Throwable error) {
+            CrashLog.write("Immersive fullscreen failed " + error);
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applyImmersiveFullscreen();
+        }
     }
 
     @Override public void loadLibraries() {
