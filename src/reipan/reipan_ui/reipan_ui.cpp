@@ -55,7 +55,8 @@
 #include <string>
 
 #ifdef __ANDROID__
-extern "C" int ReiPan_PadBridgeInGame(void);
+/* C++ linkage: defined in reipan_pad_bridge.cpp (see reipan_pad_bridge.h). */
+int ReiPan_PadBridgeInGame(void);
 #endif
 
 namespace
@@ -107,7 +108,7 @@ static void AndroidExportLogToFile(const std::string &text)
     if (media != nullptr)
     {
         const std::string path = std::string(media) + "reipan-log.txt";
-        if (FILE *f = std::fopen(path.c_str(), "wb"))
+        if (std::FILE *f = std::fopen(path.c_str(), "wb"))
         {
             std::fwrite(text.data(), 1, text.size(), f);
             std::fclose(f);
