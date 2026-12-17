@@ -8,9 +8,10 @@
 
 #include <imgui.h>
 
-// Defined in reipan_input.cpp: true only while the virtual pad should drive the
-// game (normal gameplay, window focused, no menu/overlay holding input).
-int ReiPan_InputTouchGameplayActive(void);
+// Defined in reipan_input.cpp (declared extern "C" in reipan_input.h): true only
+// while the virtual pad should drive the game (normal gameplay, window focused,
+// no menu/overlay holding input).
+extern "C" int ReiPan_InputTouchGameplayActive(void);
 
 namespace {
 
