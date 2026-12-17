@@ -7,6 +7,8 @@
 #include "album/prg/album.h"           // AlbumIngameFlagGet (legacy, kept for parity)
 #include "ingame/ingame_wrk.h"         // ingame_wrk (plyr_wrk may be null outside play)
 #include "ingame/photo/finder_view.h"  // HudIsViewOn (the viewfinder is up)
+#include "ingame/plyr/plyr_sub.h"      // PlyrTurnStart (180° turn)
+#include "ingame/plyr/player.h"        // PLYR_WRK (rot[])
 #include "main/gphase.h"               // GetGPhaseCtrl / GPHASE_NODE (phase stack)
 #include "graphics/movie/movie.h"      // MovieCountGet (-1 when no movie plays)
 
@@ -91,6 +93,29 @@ int ReiPan_PadBridgeIsAlbum(void) { return StackHasPhase(kPhaseAlbumMain) ? 1 : 
 int ReiPan_PadBridgeIsPause(void)
 {
     return (ReiPan_RmlPauseIsOpen() != 0 || ReiPan_RmlOptionsIsOpen() != 0) ? 1 : 0;
+}
+
+int ReiPan_PadBridgeQuickTurn(void)
+{
+    // 180° turn: exactly what the d-pad "turn around" command does in
+    // src/ingame/plyr/plyr_sub.c -- spin the player's yaw by pi.  Only valid
+    // while actually in play (there must be a player work to turn).
+    if (!ReiPan_PadBridgeInGame())
+        return 0;
+    PLYR_WRK *plyr = ingame_wrk.plyr_wrk;
+    if (plyr == nullptr)
+        return 0;
+    PlyrTurnStart(plyr->rot[1] + 3.14159274f, plyr);
+    return 1;
+}
+
+int ReiPan_PadBridgeOpenSettings(void)
+{
+    // 设置 opens the real in-game settings menu (the RmlUi options screen the
+    // game shows from its pause menu), not the ImGui debug bar.
+    if (!ReiPan_PadBridgeInGame())
+        return 0;
+    return ReiPan_RmlOptionsOpen(REIPAN_RML_OPTIONS_FROM_PAUSE);
 }
 
 const char *MikuPan_Translate(const char *text)

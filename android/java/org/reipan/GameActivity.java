@@ -3,6 +3,7 @@ package org.reipan;
 import android.os.Build;
 import android.os.Bundle;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.net.Uri;
 import android.view.View;
 import android.view.WindowInsets;
@@ -127,6 +128,25 @@ public final class GameActivity extends SDLActivity {
         super.onCreate(state);
         CrashLog.write("SDLActivity.onCreate returned");
         applyImmersiveFullscreen();
+        lockLandscape();
+    }
+
+    /** Force a fixed landscape orientation so the picture never auto-rotates
+     *  (or flips upside down) while the device sensor moves. */
+    private void lockLandscape() {
+        try {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+            CrashLog.write("Orientation locked to landscape");
+        } catch (Throwable error) {
+            CrashLog.write("Orientation lock failed " + error);
+        }
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        /* SDL re-applies its own orientation hint on resume; re-assert the
+         * fixed landscape after it so auto-rotation stays off. */
+        lockLandscape();
     }
 
     /** Hide the status bar and navigation bar and keep them hidden, so the

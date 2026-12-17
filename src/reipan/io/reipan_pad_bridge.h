@@ -60,6 +60,10 @@ int ReiPan_PadBridgeInGame(void);
 int ReiPan_PadBridgeIsAlbum(void);
 int ReiPan_PadBridgeIsPause(void);
 
+// ---- game actions the pad triggers directly ----------------------------
+int ReiPan_PadBridgeQuickTurn(void);     // 180° turn (calls PlyrTurnStart)
+int ReiPan_PadBridgeOpenSettings(void);  // open the in-game settings menu
+
 // ---- input sink used by the pad ----------------------------------------
 void ReiPan_PadSinkButton(int logical_button, int down);
 void ReiPan_PadSinkReset(void);

@@ -76,7 +76,7 @@ const TouchItem kDefaultItems[] = {
     /*  0 */ {"",         B_MOVE,       240,  824, 264, 264, 276, 276, 14,  0},
     /*  1 */ {"",         B_DPAD,       240,  824, 320, 320, 336, 336, 33,  0},
     /*  2 */ {"奔跑",     B_RUN,        284,  526, 152, 152, 160, 160,  6, 48},
-    /*  3 */ {"180°",     B_TURN,       128,  296, 112, 112, 132, 132,  8, 52},
+    /*  3 */ {"180°",     B_TURN,       128,  296, 112, 112, 132, 132, 14, 52},
     /*  4 */ {"调查",     B_INSPECT,   2160,  824, 194, 194, 200, 200,  6, 58},
     /*  5 */ {"举机",     B_RAISE,     2200,  530, 164, 164, 172, 172,  6, 50},
     /*  6 */ {"地图",     B_MAP,       2048,  228, 168,  84, 172, 124,  6, 32},
@@ -455,33 +455,29 @@ bool ControlsShown()
  * Fatal Frame 1 actions in MikuPan. */
 int ButtonFor(Behavior b)
 {
-    const bool shoulder_toggle = MikuPan_KeyProfileUsesFinderShoulderToggle() != 0;
     switch (b)
     {
-        case B_RUN:        return MIKUPAN_CONTROLLER_SQUARE;   /* Run / Quick Turn */
-        case B_TURN:       return MIKUPAN_CONTROLLER_TRIANGLE; /* 180° turn (Turn Around) */
-        case B_INSPECT:    return MIKUPAN_CONTROLLER_CROSS;    /* Search / Obtain */
-        case B_RAISE:                                          /* Finder ON */
-        case B_LOWER:                                          /* Finder OFF */
-            return shoulder_toggle ? MIKUPAN_CONTROLLER_R1
-                                   : MIKUPAN_CONTROLLER_CIRCLE;
-        case B_MAP:        return MIKUPAN_CONTROLLER_SELECT;   /* map */
-        case B_MENU:       return MIKUPAN_CONTROLLER_TRIANGLE; /* menu */
-        case B_PAUSE_GAME: return MIKUPAN_CONTROLLER_START;    /* pause */
-        case B_SHOOT:                                          /* shutter */
-            return shoulder_toggle ? MIKUPAN_CONTROLLER_CIRCLE
-                                   : MIKUPAN_CONTROLLER_R1;
-        case B_POWER:      return MIKUPAN_CONTROLLER_R1;       /* special function */
-        case B_FILM:       return MIKUPAN_CONTROLLER_L3;       /* no FF1 action */
-        case B_LENS:       return MIKUPAN_CONTROLLER_R3;       /* no FF1 action */
-        case B_CONFIRM:    return MIKUPAN_CONTROLLER_CROSS;    /* OK (alt 5) */
-        case B_BACK:       return MIKUPAN_CONTROLLER_TRIANGLE; /* back / cancel (alt 4) */
-        case B_START:      return MIKUPAN_CONTROLLER_START;    /* start (alt 12) */
+        case B_RUN:        return MIKUPAN_CONTROLLER_SQUARE;   /* Run (square) */
+        case B_TURN:       return -1;                          /* 180° handled natively */
+        case B_INSPECT:    return MIKUPAN_CONTROLLER_CROSS;    /* Search / Obtain (OK) */
+        case B_RAISE:                                          /* Finder ON  (FINDER) */
+        case B_LOWER:                                          /* Finder OFF (FINDER_OFF) */
+            return MIKUPAN_CONTROLLER_TRIANGLE;
+        case B_MAP:        return MIKUPAN_CONTROLLER_L2;       /* map (MAP = L2) */
+        case B_MENU:       return MIKUPAN_CONTROLLER_START;    /* in-game menu (MENU = start) */
+        case B_PAUSE_GAME: return MIKUPAN_CONTROLLER_SELECT;   /* pause (PAUSE = select) */
+        case B_SHOOT:      return MIKUPAN_CONTROLLER_R1;       /* shutter / charge (07 = R1) */
+        case B_POWER:      return MIKUPAN_CONTROLLER_L1;       /* charge shutter (LENS_SHOT = L1) */
+        case B_FILM:       return MIKUPAN_CONTROLLER_R2;       /* cycle film (R2) */
+        case B_LENS:       return MIKUPAN_CONTROLLER_L2;       /* cycle lens (L2) */
+        case B_CONFIRM:    return MIKUPAN_CONTROLLER_CROSS;    /* OK (cross) */
+        case B_BACK:       return MIKUPAN_CONTROLLER_TRIANGLE; /* back / cancel (triangle) */
+        case B_START:      return MIKUPAN_CONTROLLER_START;    /* start */
         case B_SKIP:       return MIKUPAN_CONTROLLER_START;    /* skip movie */
-        case B_PREV:       return MIKUPAN_CONTROLLER_L1;       /* previous page (alt 8) */
-        case B_NEXT:       return MIKUPAN_CONTROLLER_R1;       /* next page (alt 10) */
-        case B_NEAR:       return MIKUPAN_CONTROLLER_L2;       /* zoom in */
-        case B_FAR:        return MIKUPAN_CONTROLLER_R2;       /* zoom out */
+        case B_PREV:       return MIKUPAN_CONTROLLER_L1;       /* previous page (PAGE_PREV = L1) */
+        case B_NEXT:       return MIKUPAN_CONTROLLER_R1;       /* next page (PAGE_NEXT = R1) */
+        case B_NEAR:       return MIKUPAN_CONTROLLER_L3;       /* zoom in (ZOOM_IN = L3) */
+        case B_FAR:        return MIKUPAN_CONTROLLER_R3;       /* zoom out (ZOOM_OUT = R3) */
         default:           return -1;
     }
 }
@@ -1391,7 +1387,13 @@ void ReiPan_AndroidPadProcessEvent(const SDL_Event *event)
 
             if (g_items[item].behavior == B_SETTINGS)
             {
-                MikuPan_UiToggleMenu();
+                ReiPan_PadBridgeOpenSettings();
+                ClearFingers();
+                return;
+            }
+            if (g_items[item].behavior == B_TURN)
+            {
+                ReiPan_PadBridgeQuickTurn();
                 ClearFingers();
                 return;
             }

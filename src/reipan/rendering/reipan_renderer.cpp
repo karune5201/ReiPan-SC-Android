@@ -660,6 +660,49 @@ SDL_Window *g_window;
 SDL_Cursor *g_menu_cursor;
 SDL_GPUDevice *g_device;
 
+#ifdef __ANDROID__
+/* Android tears down the presentation surface while the app is backgrounded.
+ * Acquiring a swapchain on that dead surface segfaults inside
+ * SDL_AcquireGPUSwapchainTexture, so we stop presenting while hidden and
+ * re-claim the window when we come back to the foreground. */
+bool g_gpu_suspended = false;
+bool g_gpu_reclaim_pending = false;
+#endif
+
+static bool AndroidGpuSuspended()
+{
+#ifdef __ANDROID__
+    return g_gpu_suspended;
+#else
+    return false;
+#endif
+}
+
+#ifdef __ANDROID__
+/* SDL delivers the background/foreground lifecycle events only to event
+ * watches (not to SDL_PollEvent), so register one that flips the suspend /
+ * reclaim flags. */
+static bool SDLCALL AndroidLifecycleWatch(void *userdata, SDL_Event *event)
+{
+    (void)userdata;
+    switch (event->type)
+    {
+        case SDL_EVENT_WILL_ENTER_BACKGROUND:
+        case SDL_EVENT_DID_ENTER_BACKGROUND:
+            g_gpu_suspended = true;
+            break;
+        case SDL_EVENT_WILL_ENTER_FOREGROUND:
+        case SDL_EVENT_DID_ENTER_FOREGROUND:
+            g_gpu_suspended = false;
+            g_gpu_reclaim_pending = true;
+            break;
+        default:
+            break;
+    }
+    return true;
+}
+#endif
+
 constexpr Uint64 kCursorIdleHideMs = 2000;
 Uint64 g_cursor_last_activity;
 bool g_cursor_activity_seen;
@@ -3155,6 +3198,10 @@ void ApplyHdrComposition()
     {
         return;
     }
+    if (AndroidGpuSuspended())
+    {
+        return;
+    }
 
     const SDL_GPUSwapchainComposition wanted = ResolveHdrComposition();
     if (wanted == g_hdr_composition &&
@@ -4276,6 +4323,22 @@ void PumpEvents()
     while (ReiPan_HostPollEvent(&event))
     {
         NoteCursorActivity(event);
+#ifdef __ANDROID__
+        /* Track the Android lifecycle so we never touch the presentation
+         * surface while the app is hidden (the surface is destroyed on
+         * background; presenting to it crashes). */
+        if (event.type == SDL_EVENT_WILL_ENTER_BACKGROUND ||
+            event.type == SDL_EVENT_DID_ENTER_BACKGROUND)
+        {
+            g_gpu_suspended = true;
+        }
+        else if (event.type == SDL_EVENT_WILL_ENTER_FOREGROUND ||
+                 event.type == SDL_EVENT_DID_ENTER_FOREGROUND)
+        {
+            g_gpu_suspended = false;
+            g_gpu_reclaim_pending = true;
+        }
+#endif
 #ifdef __ANDROID__
         /* The on-screen pad sees finger events first; when it claims a touch
          * (a pressed control, the aim half, or the layout editor) the derived
@@ -10615,6 +10678,12 @@ void CreateWindowAndDevice(void *ok)
         return;
     }
 
+#ifdef __ANDROID__
+    /* Catch the Android background/foreground lifecycle so we can stop
+     * presenting while hidden and rebuild the swapchain on return. */
+    SDL_AddEventWatch(AndroidLifecycleWatch, nullptr);
+#endif
+
 #ifdef REIPAN_SLPS_25544_CHS
     const char *window_title = "零～刺青之声～  [" REIPAN_PROJECT_NAME "]";
 #else
@@ -13461,6 +13530,27 @@ void RecordFramePasses(SDL_GPUCommandBuffer *cmd,
  */
 bool PresentFrame(bool repeat, float geometry_t = -1.0f, bool visibility = false)
 {
+#ifdef __ANDROID__
+    if (g_gpu_suspended)
+    {
+        /* Backgrounded: there is no valid surface to present to.  Report "no
+         * frame reached the swapchain" so the caller skips depth readback etc. */
+        return false;
+    }
+    if (g_gpu_reclaim_pending && g_device != nullptr && g_window != nullptr)
+    {
+        /* Returning to the foreground: the old surface is gone, so rebuild the
+         * swapchain claim before acquiring again. */
+        g_gpu_reclaim_pending = false;
+        SDL_ReleaseWindowFromGPUDevice(g_device, g_window);
+        if (!SDL_ClaimWindowForGPUDevice(g_device, g_window))
+        {
+            LogSdlError("SDL_ClaimWindowForGPUDevice(resume)");
+        }
+        g_swapchain_format = SDL_GPU_TEXTUREFORMAT_INVALID;
+        ApplyHdrComposition();
+    }
+#endif
     const uint64_t acquire_start =
         ReiPan_ProfilerBeginPhase(REIPAN_PROFILE_RENDERER_ACQUIRE);
     SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(g_device);
@@ -14859,6 +14949,7 @@ void ReiPan_RendererEndFrame(void)
     presented = false;
     present_due = g_frame_active && ShouldPresentFrame();
     if (g_frame_active && !present_due && !g_pause_capture_pending &&
+        !AndroidGpuSuspended() &&
         (!g_pending_texture_uploads.empty() ||
          HasPendingMeshCacheEntries()))
     {
