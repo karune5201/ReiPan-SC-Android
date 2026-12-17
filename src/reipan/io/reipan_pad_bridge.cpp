@@ -4,9 +4,14 @@
 
 #include "../reipan_ui/reipan_ui.h"
 
-#include "album/prg/album.h"           // AlbumIngameFlagGet
+#include "album/prg/album.h"           // AlbumIngameFlagGet (legacy, kept for parity)
 #include "ingame/ingame_wrk.h"         // ingame_wrk (plyr_wrk may be null outside play)
 #include "ingame/photo/finder_view.h"  // HudIsViewOn (the viewfinder is up)
+#include "main/gphase.h"               // GetGPhaseCtrl / GPHASE_NODE (phase stack)
+#include "graphics/movie/movie.h"      // MovieCountGet (-1 when no movie plays)
+
+#include "../reipan_ui/reipan_rml_options.h"  // ReiPan_RmlOptionsIsOpen
+#include "../reipan_ui/reipan_rml_pause.h"    // ReiPan_RmlPauseIsOpen
 
 #include <SDL3/SDL.h>
 
@@ -35,12 +40,12 @@ void MikuPan_UiToggleMenu(void)
         ReiPanUi::ToggleMainMenuBar();
     }
 }
-int MikuPan_RmlOptionsIsOpen(void) { return 0; }
+int MikuPan_RmlOptionsIsOpen(void) { return ReiPan_RmlOptionsIsOpen(); }
 void MikuPan_RmlOptionsHandleCancel(void) {}
 int MikuPan_RmlSaveLoadIsOpen(void) { return 0; }
 int MikuPan_RmlSavePointIsOpen(void) { return 0; }
 int MikuPan_RmlSavePointInputEnabled(void) { return 0; }
-int MikuPan_IsMoviePlaying(void) { return 0; }
+int MikuPan_IsMoviePlaying(void) { return MovieCountGet() >= 0 ? 1 : 0; }
 int MikuPan_KeyProfileUsesFinderShoulderToggle(void) { return 0; }
 int MikuPan_KeyProfileSwapsFinderSticks(void) { return 0; }
 void MikuPan_ClearGameplayInput(void) {}
@@ -57,7 +62,36 @@ int ReiPan_PadBridgeIsFinder(void)
         return 0;
     return HudIsViewOn() ? 1 : 0;
 }
-int ReiPan_PadBridgeInGame(void) { return AlbumIngameFlagGet() ? 0 : 1; }
+namespace
+{
+// Story_Main on the phase stack means a game is running (title / launcher
+// phases do not carry it).  This is the same test ReiPan's own debug warp uses
+// to decide "in play".
+constexpr short kPhaseStoryMain = 9;
+// Album_Main: the title photo album and the in-game album both pull the pad out
+// of the way, exactly like MikuPan hid it over its album screens.
+constexpr short kPhaseAlbumMain = 0x08;
+
+bool StackHasPhase(short id)
+{
+    GPHASE_CTRL *ctrl = GetGPhaseCtrl();
+    if (ctrl == nullptr)
+        return false;
+    for (GPHASE_NODE *n = ctrl->root; n != nullptr; n = n->child)
+    {
+        if (n->id == id)
+            return true;
+    }
+    return false;
+}
+}  // namespace
+
+int ReiPan_PadBridgeInGame(void) { return StackHasPhase(kPhaseStoryMain) ? 1 : 0; }
+int ReiPan_PadBridgeIsAlbum(void) { return StackHasPhase(kPhaseAlbumMain) ? 1 : 0; }
+int ReiPan_PadBridgeIsPause(void)
+{
+    return (ReiPan_RmlPauseIsOpen() != 0 || ReiPan_RmlOptionsIsOpen() != 0) ? 1 : 0;
+}
 
 const char *MikuPan_Translate(const char *text)
 {

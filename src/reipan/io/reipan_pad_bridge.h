@@ -57,6 +57,8 @@ void MikuPan_ClearGameplayInput(void);
 // ---- real game-state queries (finder up / outside the game) -------------
 int ReiPan_PadBridgeIsFinder(void);
 int ReiPan_PadBridgeInGame(void);
+int ReiPan_PadBridgeIsAlbum(void);
+int ReiPan_PadBridgeIsPause(void);
 
 // ---- input sink used by the pad ----------------------------------------
 void ReiPan_PadSinkButton(int logical_button, int down);

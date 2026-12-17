@@ -340,12 +340,11 @@ bool ItemShown(int index, int page)
 {
     if (g_items[index].hidden && !g_edit_mode) return false;
     if ((g_items[index].page_mask & (1u << page)) == 0) return false;
-    /* While a gamepad is connected / in use, the on-screen settings button
-     * is hidden; the gamepad's Home (Guide) button opens the menu instead.
-     * It is hidden in the layout editor too: that page has its own Save and
-     * Exit button. */
-    if (g_items[index].behavior == B_SETTINGS
-        && (g_edit_mode || g_pad_used || GamepadConnected()))
+    /* The 设置 button opens the in-game menu.  Keep it on the pad at all times
+     * while playing (a phone may have no Home button and SDL may still report
+     * a gamepad); only the layout editor hides it, since that page has its own
+     * Save and Exit button. */
+    if (g_items[index].behavior == B_SETTINGS && g_edit_mode)
     {
         return false;
     }
@@ -398,33 +397,43 @@ bool IsFinderMode()
 
 bool AnyOverlayOpen()
 {
-    return MikuPan_UiIsMenuOpen() != 0
-        || MikuPan_RmlOptionsIsOpen() != 0
+    /* ReiPan's "menu" is just the thin ImGui menu bar (not a full-screen
+     * screen like MikuPan's), so the pad stays up while it is open -- that
+     * keeps the 设置 button available to toggle the bar back off.  Full-screen
+     * RmlUi screens still take the pad out of the way. */
+    return MikuPan_RmlOptionsIsOpen() != 0
         || MikuPan_RmlSaveLoadIsOpen() != 0
         || MikuPan_RmlSavePointIsOpen() != 0
         || MikuPan_RmlSavePointInputEnabled() != 0;
 }
 
-/* ReiPan draws the game's album screens itself through the legacy mouse path,
- * so the pad never needs a special-case hide for them here. */
+/* Title photo album / in-game album: the game draws its own pagination, back
+ * and confirm buttons and handles the taps through its legacy mouse, so the
+ * pad steps out of the way (same as MikuPan). */
 bool IsAlbumScreen()
 {
-    return false;
+    return ReiPan_PadBridgeIsAlbum() != 0;
 }
 
+/* Same precedence as MikuPan: movie first, then "not in a game" -> common,
+ * then the pause screen, then the viewfinder, else normal exploration. */
 int CurrentPage()
 {
-    if (ReiPan_PadBridgeIsFinder() != 0)
+    if (MikuPan_IsMoviePlaying() != 0)
     {
-        return PAGE_CAMERA;
-    }
-    if (MikuPan_UiIsMenuOpen() != 0)
-    {
-        return PAGE_PAUSE;
+        return PAGE_MOVIE;
     }
     if (ReiPan_PadBridgeInGame() == 0)
     {
         return PAGE_COMMON;
+    }
+    if (ReiPan_PadBridgeIsPause() != 0)
+    {
+        return PAGE_PAUSE;
+    }
+    if (ReiPan_PadBridgeIsFinder() != 0)
+    {
+        return PAGE_CAMERA;
     }
     return PAGE_EXPLORE;
 }
@@ -1472,8 +1481,6 @@ void ReiPan_AndroidPadProcessEvent(const SDL_Event *event)
 
 void ReiPan_AndroidPadTick(void)
 {
-    static int s_tick_log = 0;
-    if (s_tick_log < 3) { SDL_Log("ReiPan pad: tick #%d", s_tick_log); ++s_tick_log; }
     EnsureLayout();
     const ScreenInfo sc = GetScreenInfo();
     if (g_edit_mode)
@@ -1511,8 +1518,6 @@ void ReiPan_AndroidPadTick(void)
 
 void ReiPan_AndroidPadRender(void)
 {
-    static int s_render_log = 0;
-    if (s_render_log < 3) { SDL_Log("ReiPan pad: render #%d page=%d edit=%d", s_render_log, g_page, (int)g_edit_mode); ++s_render_log; }
     EnsureLayout();
     const ScreenInfo sc = GetScreenInfo();
     if (sc.w <= 0.0f || sc.h <= 0.0f) return;
