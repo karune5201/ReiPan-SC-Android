@@ -9,7 +9,7 @@
 #include "../rendering/reipan_renderer.h"
 #include "../reipan_config.h"
 #include "../io/reipan_input.h"
-#include "../io/reipan_android_touch.h"
+#include "../io/reipan_android_pad.h"
 #include "../io/reipan_paths.h"
 #include "../os/reipan_host.h"
 #include "../reipan_debug.h"
@@ -1979,6 +1979,21 @@ void DrawDisplaySettingsMenu()
             ReiPan_RendererSetWindowMode(REIPAN_WINDOW_MODE_BORDERLESS);
         }
     }
+#ifdef __ANDROID__
+    ImGui::Separator();
+    if (ImGui::MenuItem(UiText("Virtual pad layout")))
+    {
+        ReiPan_AndroidPadSetEditMode(1);
+    }
+    {
+        bool disable_left = ReiPan_AndroidPadGetDisableLeftHalf() != 0;
+        if (ImGui::MenuItem(UiText("Disable left-half touch"), nullptr, disable_left))
+        {
+            ReiPan_AndroidPadSetDisableLeftHalf(disable_left ? 0 : 1);
+            ReiPan_AndroidPadSaveSettings();
+        }
+    }
+#endif
     ImGui::Separator();
 
     ImGui::TextDisabled(UiText("Aspect ratio"));
@@ -3565,6 +3580,11 @@ bool Init(SDL_Window *window, SDL_GPUDevice *device,
     g_show_performance_summary = reipan_config.profiler_summary != 0;
     g_summary_fps_only = reipan_config.profiler_fps_only != 0;
     g_show_main_menu_bar = reipan_config.overlay_menu_bar != 0;
+#ifdef __ANDROID__
+    /* No F1 key on a phone: start with the bar down so the on-screen pad is
+     * visible; the pad's 设置 button (or this Display menu) brings it back. */
+    g_show_main_menu_bar = false;
+#endif
     g_context = ImGui::CreateContext();
     if (g_context == nullptr)
     {
@@ -3790,7 +3810,7 @@ void Draw()
 
 #ifdef __ANDROID__
     /* Virtual gamepad, drawn above every window via the foreground list. */
-    ReiPan_AndroidTouchDraw();
+    ReiPan_AndroidPadRender();
 #endif
 
     /* Ahead of the menu, so a change made this frame is compared against the
@@ -3929,6 +3949,16 @@ void NoteSettingsChanged()
 bool MainMenuBarVisible()
 {
     return g_show_main_menu_bar;
+}
+
+void SetMainMenuBarVisible(bool visible)
+{
+    g_show_main_menu_bar = visible;
+}
+
+void ToggleMainMenuBar()
+{
+    g_show_main_menu_bar = !g_show_main_menu_bar;
 }
 }
 

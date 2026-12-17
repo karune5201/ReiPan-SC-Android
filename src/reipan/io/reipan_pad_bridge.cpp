@@ -1,0 +1,184 @@
+#include "reipan_pad_bridge.h"
+
+#ifdef __ANDROID__
+
+#include "../reipan_ui/reipan_ui.h"
+
+#include "album/prg/album.h"           // AlbumIngameFlagGet
+#include "ingame/photo/finder_view.h"  // HudIsViewOn (the viewfinder is up)
+
+#include <SDL3/SDL.h>
+
+#include <cstring>
+
+// ---------------------------------------------------------------------------
+// Game-state stubs: ReiPan has no MikuPan-style menus/movies/profiles, so the
+// pad's visibility checks collapse to "hidden only while ReiPan's own overlay
+// menu is open".
+// ---------------------------------------------------------------------------
+
+MikuPan_Controller *MikuPan_GetController(void) { return nullptr; }
+
+int MikuPan_UiIsMenuOpen(void)
+{
+    return ReiPanUi::MainMenuBarVisible() ? 1 : 0;
+}
+void MikuPan_UiCloseMenu(void) { ReiPanUi::SetMainMenuBarVisible(false); }
+void MikuPan_UiToggleMenu(void) { ReiPanUi::ToggleMainMenuBar(); }
+int MikuPan_RmlOptionsIsOpen(void) { return 0; }
+void MikuPan_RmlOptionsHandleCancel(void) {}
+int MikuPan_RmlSaveLoadIsOpen(void) { return 0; }
+int MikuPan_RmlSavePointIsOpen(void) { return 0; }
+int MikuPan_RmlSavePointInputEnabled(void) { return 0; }
+int MikuPan_IsMoviePlaying(void) { return 0; }
+int MikuPan_KeyProfileUsesFinderShoulderToggle(void) { return 0; }
+int MikuPan_KeyProfileSwapsFinderSticks(void) { return 0; }
+void MikuPan_ClearGameplayInput(void) {}
+
+int ReiPan_PadBridgeIsFinder(void) { return HudIsViewOn() ? 1 : 0; }
+int ReiPan_PadBridgeInGame(void) { return AlbumIngameFlagGet() ? 0 : 1; }
+
+const char *MikuPan_Translate(const char *text)
+{
+    if (text == nullptr)
+        return "";
+    struct Entry
+    {
+        const char *en;
+        const char *zh;
+    };
+    static const Entry table[] = {
+        {"Move stick", "移动摇杆"},
+        {"Direction pad", "方向键"},
+        {"Camera area", "镜头区"},
+        {"Control", "控件"},
+        {"Deleted", "已删除"},
+        {"Title / Common", "标题/通用"},
+        {"Explore", "探索"},
+        {"First Person", "第一人称"},
+        {"Camera", "射影机"},
+        {"Movie", "影片"},
+        {"Pause", "暂停"},
+        {"Touch Layout Editor", "虚拟按键布局编辑器"},
+        {"Drag a control to move it. Pinch with two fingers or use the "
+         "buttons to resize it.",
+         "拖动控件可移动位置，两指捏合或用按钮调整大小。"},
+        {"Page", "页面"},
+        {"Previous Page", "上一页"},
+        {"Next Page", "下一页"},
+        {"Selected", "已选"},
+        {"None", "无"},
+        {"Enlarge +", "放大 +"},
+        {"Shrink -", "缩小 -"},
+        {"Restore Selected", "还原所选"},
+        {"Reset All", "全部重置"},
+        {"Restore Selected Control", "恢复所选控件"},
+        {"Delete Selected Control", "删除所选控件"},
+        {"Restore All Deleted", "恢复全部已删除"},
+        {"Disable Left Half Touch", "禁用左半屏触摸"},
+        {"Save and Exit", "保存并退出"},
+    };
+    for (const Entry &e : table)
+    {
+        if (std::strcmp(e.en, text) == 0)
+            return e.zh;
+    }
+    return text;
+}
+
+ImFont *MikuPan_GetTitleBlockFont(void) { return ImGui::GetFont(); }
+
+// ---------------------------------------------------------------------------
+// Input sink: the pad pushes logical buttons and stick axes here each frame;
+// MergeKeys folds them into the keyboard-fallback scancode sample.
+// ---------------------------------------------------------------------------
+
+namespace
+{
+bool g_btn[16];
+float g_stick[4];
+}  // namespace
+
+void ReiPan_PadSinkButton(int logical_button, int down)
+{
+    if (logical_button >= 0 && logical_button < 16)
+        g_btn[logical_button] = down != 0;
+}
+void ReiPan_PadSinkReset(void)
+{
+    for (bool &b : g_btn)
+        b = false;
+    for (float &s : g_stick)
+        s = 0.0f;
+}
+void ReiPan_PadSinkSetStick(int axis, float value)
+{
+    if (axis >= 0 && axis < 4)
+        g_stick[axis] = value;
+}
+
+void ReiPan_PadSinkMergeKeys(bool *key_sample)
+{
+    if (key_sample == nullptr)
+        return;
+
+    // MikuPan logical pad id -> keyboard-fallback scancode (see
+    // reipan_input.cpp s_default_buttons).  The pad keeps MikuPan's numbering:
+    //   0 TRIANGLE 1 CROSS 2 SQUARE 3 CIRCLE 4 DPAD_UP 5 DPAD_DOWN
+    //   6 DPAD_LEFT 7 DPAD_RIGHT 8 R3 9 SELECT 10 START 11 L3
+    //   12 R1 13 L2 14 R2 15 L1
+    // SQUARE/L3 differ with the SLPS_255.44 CHS data.
+    const int map[16] = {
+        SDL_SCANCODE_E,          // 0  TRIANGLE
+        SDL_SCANCODE_SPACE,      // 1  CROSS
+#ifdef REIPAN_SLPS_25544_CHS
+        SDL_SCANCODE_LSHIFT,     // 2  SQUARE
+#else
+        SDL_SCANCODE_Q,          // 2  SQUARE
+#endif
+        SDL_SCANCODE_C,          // 3  CIRCLE
+        SDL_SCANCODE_UP,         // 4  DPAD_UP
+        SDL_SCANCODE_DOWN,       // 5  DPAD_DOWN
+        SDL_SCANCODE_LEFT,       // 6  DPAD_LEFT
+        SDL_SCANCODE_RIGHT,      // 7  DPAD_RIGHT
+        SDL_SCANCODE_V,          // 8  R3
+        SDL_SCANCODE_TAB,        // 9  SELECT
+        SDL_SCANCODE_ESCAPE,     // 10 START
+#ifdef REIPAN_SLPS_25544_CHS
+        SDL_SCANCODE_UNKNOWN,    // 11 L3 (unbound on CHS)
+#else
+        SDL_SCANCODE_LSHIFT,     // 11 L3
+#endif
+        SDL_SCANCODE_F,          // 12 R1
+        SDL_SCANCODE_Z,          // 13 L2
+        SDL_SCANCODE_X,          // 14 R2
+        SDL_SCANCODE_R,          // 15 L1
+    };
+
+    for (int i = 0; i < 16; ++i)
+    {
+        if (g_btn[i] && map[i] != SDL_SCANCODE_UNKNOWN)
+            key_sample[map[i]] = true;
+    }
+
+    // Analog sticks -> digital direction keys (threshold like a firm push).
+    const float t = 0.30f;
+    if (g_stick[MIKUPAN_STICK_LX] < -t)
+        key_sample[SDL_SCANCODE_A] = true;
+    if (g_stick[MIKUPAN_STICK_LX] > t)
+        key_sample[SDL_SCANCODE_D] = true;
+    if (g_stick[MIKUPAN_STICK_LY] < -t)
+        key_sample[SDL_SCANCODE_W] = true;
+    if (g_stick[MIKUPAN_STICK_LY] > t)
+        key_sample[SDL_SCANCODE_S] = true;
+    if (g_stick[MIKUPAN_STICK_RX] < -t)
+        key_sample[SDL_SCANCODE_J] = true;
+    if (g_stick[MIKUPAN_STICK_RX] > t)
+        key_sample[SDL_SCANCODE_L] = true;
+    if (g_stick[MIKUPAN_STICK_RY] < -t)
+        key_sample[SDL_SCANCODE_I] = true;
+    if (g_stick[MIKUPAN_STICK_RY] > t)
+        key_sample[SDL_SCANCODE_K] = true;
+}
+
+#endif  // __ANDROID__

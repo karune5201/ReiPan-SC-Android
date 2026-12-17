@@ -116,12 +116,11 @@ if(REIPAN_SLPS_25544_CHS)
     target_compile_definitions(ReiPan PRIVATE REIPAN_SLPS_25544_CHS=1)
 endif()
 option(REIPAN_NATIVE_60_HZ "Run the game at 60 Hz (disable for the 30 Hz reference build)" ON)
-# On Android the game tick stays at the 30 Hz reference rate so the frame
-# interpolator ("插帧数" / Extra frames) actually has spare VBlank fields to
-# spend: kGameVBlanksPerTick becomes 2, leaving one presentation to interpolate.
-# With REIPAN_NATIVE_60_HZ the tick itself runs at 60 Hz and the budget is 0,
-# which is why the Extra-frames option was stuck on "Off".
-if(REIPAN_NATIVE_60_HZ AND NOT ANDROID)
+# Native 60 Hz logic is what actually looks smooth on Android: the simulation
+# (animation, AI) advances at 60 Hz, so every presented frame is a real new
+# frame. The 30 Hz + camera-only interpolation path animates at 30 Hz and looks
+# choppier than native 60, so Android keeps the native 60 Hz tick.
+if(REIPAN_NATIVE_60_HZ)
     target_compile_definitions(ReiPan PRIVATE REIPAN_NATIVE_60_HZ=1)
 endif()
 add_dependencies(ReiPan compile_shaders)

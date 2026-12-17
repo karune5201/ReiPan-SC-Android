@@ -95,6 +95,11 @@ void NoteSettingsChanged();
 /* The overlay's menu bar is up (F1).  While it is, the mouse stays free for it
  * instead of looking around in play. */
 bool MainMenuBarVisible();
+
+/* Show/hide the overlay menu bar.  The on-screen pad uses these to open the
+ * bar (its 设置 button) and to close it before handing control back. */
+void SetMainMenuBarVisible(bool visible);
+void ToggleMainMenuBar();
 }
 
 #endif

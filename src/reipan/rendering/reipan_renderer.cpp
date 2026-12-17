@@ -6,7 +6,7 @@
 #include "../gs/reipan_gs.h"
 #include "../io/reipan_file.h"
 #include "../io/reipan_input.h"
-#include "../io/reipan_android_touch.h"
+#include "../io/reipan_android_pad.h"
 #include "../io/reipan_menu_mouse.h"
 #include "../io/reipan_game_mouse.h"
 #include "../io/reipan_gyro.h"
@@ -4267,6 +4267,9 @@ void SnapshotFragmentLights(DrawCommand &command,
 void PumpEvents()
 {
     SDL_Event event;
+#ifdef __ANDROID__
+    ReiPan_AndroidPadTick();
+#endif
 
     /* The window's events, forwarded by the main thread (reipan_host.h);
      * SDL_PollEvent itself when the game runs on the main thread. */
@@ -4274,9 +4277,14 @@ void PumpEvents()
     {
         NoteCursorActivity(event);
 #ifdef __ANDROID__
-        /* Observe finger events for the virtual pad before the game's own
-         * handlers see them; menu taps still ride SDL's touch->mouse path. */
-        ReiPan_AndroidTouchEvent(&event);
+        /* The on-screen pad sees finger events first; when it claims a touch
+         * (a pressed control, the aim half, or the layout editor) the derived
+         * mouse event is swallowed so menus/game never see a stray click. */
+        ReiPan_AndroidPadProcessEvent(&event);
+        if (ReiPan_AndroidPadConsumeUiEvent(&event))
+        {
+            continue;
+        }
 #endif
         if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN)
             ReiPan_InputGamepadEvent(event);

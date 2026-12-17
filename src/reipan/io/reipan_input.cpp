@@ -1,6 +1,7 @@
 #include "reipan_input.h"
 
-#include "reipan_android_touch.h"
+#include "reipan_android_pad.h"
+#include "reipan_pad_bridge.h"
 #include "reipan_file.h"
 #include "reipan_menu_mouse.h"
 #include "reipan_game_mouse.h"
@@ -906,7 +907,7 @@ void ReiPan_InputUpdate(void)
     memcpy(s_key_sample, s_key_pending, sizeof(s_key_sample));
     memset(s_key_pending, 0, sizeof(s_key_pending));
 #ifdef __ANDROID__
-    ReiPan_AndroidTouchMergeKeys(s_key_sample);
+    ReiPan_PadSinkMergeKeys(s_key_sample);
 #endif
     SelectGamepad();
     ReplayPromptDevice();
