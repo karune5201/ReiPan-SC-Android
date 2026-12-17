@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 namespace
@@ -76,10 +77,10 @@ struct TouchItem
 const TouchItem kDefaultItems[] = {
     /*  0 */ {"",         B_MOVE,       240,  824, 264, 264, 276, 276, 14,  0},
     /*  1 */ {"",         B_DPAD,       240,  824, 320, 320, 336, 336, 33,  0},
-    /*  2 */ {"奔跑",     B_RUN,        284,  526, 152, 152, 160, 160,  0, 48},
-    /*  3 */ {"180°",     B_TURN,       128,  296, 112, 112, 132, 132,  0, 52},
+    /*  2 */ {"奔跑",     B_RUN,        284,  526, 152, 152, 160, 160,  6, 48},
+    /*  3 */ {"180°",     B_TURN,       128,  296, 112, 112, 132, 132,  6, 52},
     /*  4 */ {"调查",     B_INSPECT,   2160,  824, 194, 194, 200, 200,  6, 58},
-    /*  5 */ {"返回",     B_BACK,      2200,  530, 164, 164, 172, 172,  6, 50},
+    /*  5 */ {"举机",     B_RAISE,      2200,  530, 164, 164, 172, 172,  6, 50},
     /*  6 */ {"地图",     B_MAP,       2048,  228, 168,  84, 172, 124,  6, 32},
     /*  7 */ {"菜单",     B_MENU,      2288,  228, 168,  84, 172, 124,  6, 32},
     /*  8 */ {"暂停",     B_PAUSE_GAME,2048,   66, 168,  84, 172, 124, 14, 32},
@@ -101,10 +102,13 @@ const TouchItem kDefaultItems[] = {
     /* 24 */ {"下页",     B_NEXT,      2288,  228, 168,  84, 172, 124,  1, 32},
     /* 25 */ {"调试",     B_DEBUG,       66,   66, 168,  84, 172, 124, 63, 32},
 };
-constexpr int kItemCount = static_cast<int>(sizeof(kDefaultItems) / sizeof(kDefaultItems[0]));
+constexpr int kDefaultCount = static_cast<int>(sizeof(kDefaultItems) / sizeof(kDefaultItems[0]));
+constexpr int kMaxItems = 96;
 
-/* Runtime copy of the layout; geometry may be edited and saved by the user. */
-TouchItem g_items[kItemCount];
+/* Runtime copy of the layout; the player can move controls, delete them and
+ * add extra buttons from the palette in the layout editor. */
+TouchItem g_items[kMaxItems];
+int g_item_count = kDefaultCount;
 bool g_layout_ready = false;
 bool g_disable_left_half = false;
 float g_aim_sensitivity = 1.0f;
@@ -121,14 +125,47 @@ std::string LayoutPath()
     return path;
 }
 
+/* Default caption for a control, used when rebuilding an item that the player
+ * added from the palette (so the label does not need to be saved separately). */
+const char *LabelForBehavior(Behavior b)
+{
+    switch (b)
+    {
+        case B_RUN:        return "奔跑";
+        case B_TURN:       return "180°";
+        case B_INSPECT:    return "调查";
+        case B_RAISE:      return "举机";
+        case B_LOWER:      return "收机";
+        case B_MAP:        return "地图";
+        case B_MENU:       return "菜单";
+        case B_PAUSE_GAME: return "暂停";
+        case B_SETTINGS:   return "设置";
+        case B_SHOOT:      return "拍摄";
+        case B_POWER:      return "强力镜头";
+        case B_FILM:       return "胶卷";
+        case B_LENS:       return "镜头";
+        case B_NEAR:       return "拉近";
+        case B_FAR:        return "拉远";
+        case B_CONFIRM:    return "确定";
+        case B_BACK:       return "返回";
+        case B_START:      return "开始";
+        case B_SKIP:       return "跳过";
+        case B_PREV:       return "上页";
+        case B_NEXT:       return "下页";
+        case B_DEBUG:      return "调试";
+        default:           return "";
+    }
+}
+
 void ResetLayoutToDefault()
 {
-    for (int i = 0; i < kItemCount; ++i) g_items[i] = kDefaultItems[i];
+    for (int i = 0; i < kDefaultCount; ++i) g_items[i] = kDefaultItems[i];
+    g_item_count = kDefaultCount;
 }
 
 void RestoreGeometry(int index)
 {
-    if (index < 0 || index >= kItemCount) return;
+    if (index < 0 || index >= kDefaultCount) return;
     TouchItem &it = g_items[index];
     const TouchItem &def = kDefaultItems[index];
     it.x = def.x;
@@ -144,15 +181,16 @@ void SaveLayout()
 {
     FILE *fp = std::fopen(LayoutPath().c_str(), "w");
     if (fp == nullptr) return;
-    std::fprintf(fp, "MikuPanTouchLayout 1\n");
+    std::fprintf(fp, "MikuPanTouchLayout 2\n");
     std::fprintf(fp, "option disable_left_half %d\n",
                  g_disable_left_half ? 1 : 0);
     std::fprintf(fp, "option aim_sensitivity %.3f\n", g_aim_sensitivity);
-    for (int i = 0; i < kItemCount; ++i)
+    for (int i = 0; i < g_item_count; ++i)
     {
         const TouchItem &it = g_items[i];
-        std::fprintf(fp, "%d %.2f %.2f %.2f %.2f %.2f %.2f %.2f %d\n",
-                     i, it.x, it.y, it.w, it.h, it.w2, it.h2, it.font_size,
+        std::fprintf(fp, "%d %d %u %.2f %.2f %.2f %.2f %.2f %.2f %.2f %d\n",
+                     i, static_cast<int>(it.behavior), it.page_mask,
+                     it.x, it.y, it.w, it.h, it.w2, it.h2, it.font_size,
                      it.hidden ? 1 : 0);
     }
     std::fclose(fp);
@@ -165,12 +203,13 @@ void LoadLayout()
     g_aim_sensitivity = 1.0f;
     FILE *fp = std::fopen(LayoutPath().c_str(), "r");
     if (fp == nullptr) return;
-    char header[256] = {};
+    char header[512] = {};
     if (std::fgets(header, sizeof(header), fp) == nullptr)
     {
         std::fclose(fp);
         return;
     }
+    const bool version2 = (std::strstr(header, " 2") != nullptr);
     int idx;
     float x, y, w, h, w2, h2, font;
     while (std::fgets(header, sizeof(header), fp) != nullptr)
@@ -191,14 +230,24 @@ void LoadLayout()
             continue;
         }
         int hidden = 0;
-        const int fields = std::sscanf(header, "%d %f %f %f %f %f %f %f %d",
-                                       &idx, &x, &y, &w, &h, &w2, &h2, &font,
-                                       &hidden);
-        if (fields != 8 && fields != 9)
+        int beh = -1;
+        unsigned pmask = 0;
+        int fields = -1;
+        if (version2)
         {
-            continue;
+            fields = std::sscanf(header,
+                "%d %d %u %f %f %f %f %f %f %f %d",
+                &idx, &beh, &pmask, &x, &y, &w, &h, &w2, &h2, &font, &hidden);
         }
-        if (idx < 0 || idx >= kItemCount) continue;
+        if (fields != 11)
+        {
+            beh = -1;
+            fields = std::sscanf(header, "%d %f %f %f %f %f %f %f %d",
+                                 &idx, &x, &y, &w, &h, &w2, &h2, &font,
+                                 &hidden);
+        }
+        if (fields != 8 && fields != 9 && fields != 11) continue;
+        if (idx < 0 || idx >= kMaxItems) continue;
         if (std::isnan(x) || std::isnan(y) || std::isnan(w) || std::isnan(h)
             || std::isnan(w2) || std::isnan(h2) || std::isnan(font))
         {
@@ -207,7 +256,14 @@ void LoadLayout()
         if (w < 24.0f || h < 24.0f || w2 < 24.0f || h2 < 24.0f) continue;
         if (w > 2600.0f || h > 1500.0f || w2 > 2600.0f || h2 > 1500.0f) continue;
         if (x < -1300.0f || x > 3900.0f || y < -1300.0f || y > 2900.0f) continue;
+        if (idx >= g_item_count) g_item_count = idx + 1;
         TouchItem &it = g_items[idx];
+        if (beh >= 0)
+        {
+            it.behavior = static_cast<Behavior>(beh);
+            it.page_mask = pmask;
+            it.label = LabelForBehavior(it.behavior);
+        }
         it.x = x;
         it.y = y;
         it.w = w;
@@ -215,7 +271,7 @@ void LoadLayout()
         it.w2 = w2;
         it.h2 = h2;
         if (font >= 0.0f && font <= 200.0f) it.font_size = font;
-        it.hidden = fields == 9 && hidden != 0;
+        it.hidden = hidden != 0;
     }
     std::fclose(fp);
 }
@@ -251,9 +307,9 @@ bool g_pad_used = false;
 int g_page = PAGE_EXPLORE;
 bool g_synth_consumed = false;
 
-bool g_item_active[kItemCount];
+bool g_item_active[kMaxItems];
 bool g_dpad_dirs[4];               /* up, down, left, right */
-int g_item_owner[kItemCount];      /* finger index or -1 */
+int g_item_owner[kMaxItems];      /* finger index or -1 */
 
 /* Layout editor state. */
 bool g_edit_mode = false;
@@ -366,14 +422,14 @@ int FindItemAt(float x, float y, const ScreenInfo &sc, int page)
     /* Later entries win, mirroring the reference hit order. The aim zone is
      * the background of the camera view and is checked separately. */
     int hit = -1;
-    for (int i = 0; i < kItemCount; ++i)
+    for (int i = 0; i < g_item_count; ++i)
     {
         if (g_items[i].behavior == B_AIM) continue;
         if (!ItemShown(i, page)) continue;
         if (HitItem(g_items[i], sc, x, y)) hit = i;
     }
     if (hit >= 0) return hit;
-    for (int i = 0; i < kItemCount; ++i)
+    for (int i = 0; i < g_item_count; ++i)
     {
         if (g_items[i].behavior != B_AIM) continue;
         if (!ItemShown(i, page)) continue;
@@ -384,7 +440,7 @@ int FindItemAt(float x, float y, const ScreenInfo &sc, int page)
 
 int FindMoveItem()
 {
-    for (int i = 0; i < kItemCount; ++i)
+    for (int i = 0; i < g_item_count; ++i)
     {
         if (g_items[i].behavior == B_MOVE) return i;
     }
@@ -576,7 +632,7 @@ void ClampItem(TouchItem &it)
 
 void ScaleSelected(float factor)
 {
-    if (g_edit_selected < 0 || g_edit_selected >= kItemCount) return;
+    if (g_edit_selected < 0 || g_edit_selected >= g_item_count) return;
     TouchItem &it = g_items[g_edit_selected];
     const float cx = it.x + it.w * 0.5f;
     const float cy = it.y + it.h * 0.5f;
@@ -598,7 +654,7 @@ bool PointInEditor(float x, float y)
 
 void ApplyEdit(const ScreenInfo &sc)
 {
-    if (g_edit_selected < 0 || g_edit_selected >= kItemCount) return;
+    if (g_edit_selected < 0 || g_edit_selected >= g_item_count) return;
     TouchItem &it = g_items[g_edit_selected];
 
     if (g_edit_drag >= 0 && g_edit_fingers[g_edit_drag].active)
@@ -647,7 +703,7 @@ void ApplyEdit(const ScreenInfo &sc)
 void ApplyFingers(const ScreenInfo &sc)
 {
     ReiPan_PadSinkReset();
-    for (int i = 0; i < kItemCount; ++i)
+    for (int i = 0; i < kMaxItems; ++i)
     {
         g_item_active[i] = false;
         g_item_owner[i] = -1;
@@ -1000,6 +1056,31 @@ const char *EditPageName(int page)
     }
 }
 
+/* Add a fresh copy of a default control onto the current editor page.  Lets the
+ * player freely build up a page with any buttons, in addition to deleting. */
+int AddBehaviorToPage(Behavior b)
+{
+    if (g_item_count >= kMaxItems) return -1;
+    const TouchItem *tpl = nullptr;
+    for (int i = 0; i < kDefaultCount; ++i)
+    {
+        if (kDefaultItems[i].behavior == b) { tpl = &kDefaultItems[i]; break; }
+    }
+    if (tpl == nullptr) return -1;
+    TouchItem it = *tpl;
+    it.page_mask = 1u << g_edit_page;
+    it.hidden = false;
+    it.label = LabelForBehavior(b);
+    const int n = g_item_count;
+    it.x = 1040.0f + (n % 6) * 110.0f;
+    it.y = 560.0f + (n % 6) * 110.0f;
+    g_items[n] = it;
+    g_edit_selected = n;
+    g_item_count = n + 1;
+    SaveLayout();
+    return n;
+}
+
 void DrawEditPanel(const ScreenInfo &sc)
 {
     const float ui = std::max(1.0f, sc.h / 720.0f);
@@ -1038,7 +1119,7 @@ void DrawEditPanel(const ScreenInfo &sc)
         ClearEditFingers();
     }
 
-    const char *selected = (g_edit_selected >= 0 && g_edit_selected < kItemCount)
+    const char *selected = (g_edit_selected >= 0 && g_edit_selected < g_item_count)
         ? EditDisplayName(g_items[g_edit_selected])
         : MikuPan_Translate("None");
     igText("%s: %s", MikuPan_Translate("Selected"), selected);
@@ -1064,7 +1145,7 @@ void DrawEditPanel(const ScreenInfo &sc)
     }
 
     igSeparator();
-    if (g_edit_selected >= 0 && g_edit_selected < kItemCount)
+    if (g_edit_selected >= 0 && g_edit_selected < g_item_count)
     {
         const bool deleted = g_items[g_edit_selected].hidden;
         const char *label = deleted ? MikuPan_Translate("Restore Selected Control")
@@ -1077,7 +1158,28 @@ void DrawEditPanel(const ScreenInfo &sc)
     }
     if (igButton(MikuPan_Translate("Restore All Deleted"), ImVec2{0.0f, 0.0f}))
     {
-        for (int i = 0; i < kItemCount; ++i) g_items[i].hidden = false;
+        for (int i = 0; i < g_item_count; ++i) g_items[i].hidden = false;
+    }
+    igSeparator();
+    igText("%s", MikuPan_Translate("Add a button to this page:"));
+    {
+        static const Behavior kPalette[] = {
+            B_RUN, B_TURN, B_INSPECT, B_RAISE, B_LOWER, B_MAP,
+            B_MENU, B_PAUSE_GAME, B_SETTINGS, B_SHOOT, B_POWER, B_FILM,
+            B_LENS, B_NEAR, B_FAR, B_CONFIRM, B_BACK, B_START,
+            B_SKIP, B_PREV, B_NEXT, B_DEBUG };
+        int col = 0;
+        for (Behavior b : kPalette)
+        {
+            const char *blabel = LabelForBehavior(b);
+            if (blabel[0] == '\0') continue;
+            if (igButton(blabel, ImVec2{0.0f, 0.0f}))
+            {
+                AddBehaviorToPage(b);
+            }
+            ++col;
+            if (col % 4 != 0) igSameLine(0.0f, 8.0f * ui);
+        }
     }
     igSeparator();
     {
@@ -1489,7 +1591,7 @@ void ReiPan_AndroidPadTick(void)
     {
         /* Editing never sends input to the game. */
         ReiPan_PadSinkReset();
-        for (int i = 0; i < kItemCount; ++i)
+        for (int i = 0; i < kMaxItems; ++i)
         {
             g_item_active[i] = false;
             g_item_owner[i] = -1;
@@ -1531,7 +1633,7 @@ void ReiPan_AndroidPadRender(void)
     /* Overlays (menu, options, save dialogs) and gamepad use hide the whole
      * virtual pad, including the 设置 button. */
     if (!ControlsShown()) return;
-    for (int i = 0; i < kItemCount; ++i)
+    for (int i = 0; i < g_item_count; ++i)
     {
         DrawItem(dl, i, sc, th);
     }
