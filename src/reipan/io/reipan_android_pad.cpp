@@ -4,7 +4,6 @@
 
 #include "reipan_cimgui_compat.h"
 #include "reipan_pad_bridge.h"
-#include "../reipan_ui/reipan_rmlui.h"
 
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -77,10 +76,10 @@ struct TouchItem
 const TouchItem kDefaultItems[] = {
     /*  0 */ {"",         B_MOVE,       240,  824, 264, 264, 276, 276, 14,  0},
     /*  1 */ {"",         B_DPAD,       240,  824, 320, 320, 336, 336, 33,  0},
-    /*  2 */ {"奔跑",     B_RUN,        284,  526, 152, 152, 160, 160,  6, 48},
-    /*  3 */ {"180°",     B_TURN,       128,  296, 112, 112, 132, 132,  6, 52},
+    /*  2 */ {"奔跑",     B_RUN,        284,  526, 152, 152, 160, 160,  0, 48},
+    /*  3 */ {"180°",     B_TURN,       128,  296, 112, 112, 132, 132,  0, 52},
     /*  4 */ {"调查",     B_INSPECT,   2160,  824, 194, 194, 200, 200,  6, 58},
-    /*  5 */ {"举机",     B_RAISE,     2200,  530, 164, 164, 172, 172,  6, 50},
+    /*  5 */ {"返回",     B_BACK,      2200,  530, 164, 164, 172, 172,  6, 50},
     /*  6 */ {"地图",     B_MAP,       2048,  228, 168,  84, 172, 124,  6, 32},
     /*  7 */ {"菜单",     B_MENU,      2288,  228, 168,  84, 172, 124,  6, 32},
     /*  8 */ {"暂停",     B_PAUSE_GAME,2048,   66, 168,  84, 172, 124, 14, 32},
@@ -250,12 +249,6 @@ TouchFinger g_fingers[kMaxFingers];
 EditFinger g_edit_fingers[kMaxFingers];
 bool g_pad_used = false;
 int g_page = PAGE_EXPLORE;
-
-/* Rects of the on-screen Confirm / Back buttons drawn while an RmlUi screen
- * holds the controls (updated each frame in Render). Used to swallow the tap
- * so it does not also reach the document underneath. */
-SDL_FRect g_rml_yes_rect = {0.0f, 0.0f, 0.0f, 0.0f};
-SDL_FRect g_rml_no_rect = {0.0f, 0.0f, 0.0f, 0.0f};
 bool g_synth_consumed = false;
 
 bool g_item_active[kItemCount];
@@ -349,6 +342,14 @@ bool ItemShown(int index, int page)
 {
     if (g_items[index].hidden && !g_edit_mode) return false;
     if ((g_items[index].page_mask & (1u << page)) == 0) return false;
+    /* While the ImGui debug menu bar is open only the 调试 button stays on
+     * screen, so the player can still close it; the rest of the pad hides so
+     * it does not sit over the debug menus. */
+    if (!g_edit_mode && MikuPan_UiIsMenuOpen() != 0 &&
+        g_items[index].behavior != B_DEBUG)
+    {
+        return false;
+    }
     /* The 设置 button opens the in-game menu.  Keep it on the pad at all times
      * while playing (a phone may have no Home button and SDL may still report
      * a gamepad); only the layout editor hides it, since that page has its own
@@ -1110,43 +1111,6 @@ int ReiPan_AndroidPadConsumeUiEvent(const SDL_Event *event)
 {
     if (event == NULL) return 0;
     const Uint32 type = event->type;
-    /* An RmlUi screen owns the input. Our only on-screen help there is the
-     * Confirm / Back pair; a tap on them is swallowed so the document beneath
-     * does not react to the same touch (it still sees ImGui's own pointer). */
-    if (!g_edit_mode && ReiPanRml::WantsInput())
-    {
-        auto inrect = [](const SDL_FRect &r, float px, float py) {
-            return r.w > 0.0f && px >= r.x && px <= r.x + r.w &&
-                   py >= r.y && py <= r.y + r.h;
-        };
-        if (type == SDL_EVENT_MOUSE_BUTTON_DOWN || type == SDL_EVENT_MOUSE_BUTTON_UP)
-        {
-            if (event->button.which != SDL_TOUCH_MOUSEID) return 0;
-            if (type == SDL_EVENT_MOUSE_BUTTON_DOWN)
-            {
-                if (inrect(g_rml_yes_rect, event->button.x, event->button.y) ||
-                    inrect(g_rml_no_rect, event->button.x, event->button.y))
-                {
-                    g_synth_consumed = true;
-                    return 1;
-                }
-                g_synth_consumed = false;
-                return 0;
-            }
-            if (g_synth_consumed)
-            {
-                g_synth_consumed = false;
-                return 1;
-            }
-            return 0;
-        }
-        if (type == SDL_EVENT_MOUSE_MOTION)
-        {
-            if (event->motion.which != SDL_TOUCH_MOUSEID) return 0;
-            return g_synth_consumed ? 1 : 0;
-        }
-        return 0;
-    }
     if (g_edit_mode)
     {
         /* While editing, only touches on the editor panel reach ImGui; all
@@ -1554,48 +1518,6 @@ void ReiPan_AndroidPadTick(void)
     ApplyFingers(sc);
 }
 
-/* Push one key press+release into RmlUi: a phone has no Enter/Escape key, so
- * the on-screen Confirm/Back buttons replay them as real SDL key events. */
-static void ReiPan_InjectRmlKey(SDL_Scancode sc)
-{
-    SDL_Event ev;
-    SDL_zero(ev);
-    ev.type = SDL_EVENT_KEY_DOWN;
-    ev.key.scancode = sc;
-    ev.key.down = true;
-    ev.key.repeat = false;
-    ReiPanRml::ProcessEvent(&ev);
-    ev.type = SDL_EVENT_KEY_UP;
-    ev.key.down = false;
-    ReiPanRml::ProcessEvent(&ev);
-}
-
-/* Drawn while an RmlUi screen holds the controls: two big touch targets for
- * Confirm (Enter) and Back (Escape), positioned bottom-centre. */
-static void ReiPan_DrawRmlTouchButtons(const ScreenInfo &sc)
-{
-    const float bw = 170.0f, bh = 64.0f, gap = 20.0f;
-    const float total = bw * 2.0f + gap;
-    const float bx = sc.w * 0.5f - total * 0.5f;
-    const float by = sc.h - bh - 28.0f;
-    g_rml_yes_rect = {bx, by, bw, bh};
-    g_rml_no_rect = {bx + bw + gap, by, bw, bh};
-
-    igSetNextWindowPos(ImVec2_c{bx - 16.0f, by - 16.0f}, 1, ImVec2_c{0.0f, 0.0f});
-    igSetNextWindowSize(ImVec2_c{total + 32.0f, 0.0f}, 1);
-    const int flags = 1 /*NoTitleBar*/ | 2 /*NoResize*/ | 4 /*NoMove*/ |
-                      8 /*NoScrollbar*/ | 64 /*AlwaysAutoResize*/ |
-                      128 /*NoBackground*/ | 256 /*NoSavedSettings*/ |
-                      4096 /*NoFocusOnAppearing*/ | 8192 /*NoNav*/;
-    igBegin("##rei_pad_rml", NULL, flags);
-    if (igButton("确定", ImVec2_c{bw, bh - 8.0f}))
-        ReiPan_InjectRmlKey(SDL_SCANCODE_RETURN);
-    igSameLine(0.0f, gap);
-    if (igButton("返回", ImVec2_c{bw, bh - 8.0f}))
-        ReiPan_InjectRmlKey(SDL_SCANCODE_ESCAPE);
-    igEnd();
-}
-
 void ReiPan_AndroidPadRender(void)
 {
     EnsureLayout();
@@ -1606,15 +1528,6 @@ void ReiPan_AndroidPadRender(void)
     if (dl == nullptr) return;
 
     const float th = std::max(2.0f, sc.h / 900.0f);
-    /* An RmlUi screen (options / save / pause) has the controls: the virtual
-     * pad is hidden, but draw on-screen Confirm / Back so it is usable on a
-     * phone. */
-    if (ReiPanRml::WantsInput() &&
-        (ReiPan_PadBridgeIsPause() != 0 || AnyOverlayOpen()))
-    {
-        ReiPan_DrawRmlTouchButtons(sc);
-        return;
-    }
     /* Overlays (menu, options, save dialogs) and gamepad use hide the whole
      * virtual pad, including the 设置 button. */
     if (!ControlsShown()) return;
