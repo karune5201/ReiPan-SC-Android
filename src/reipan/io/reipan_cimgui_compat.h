@@ -61,7 +61,10 @@ static inline void igTextDisabled(const char *fmt, ...)
     ImGui::TextDisabled("%s", buf);
 }
 static inline void igSeparator(void) { ImGui::Separator(); }
-static inline void igSameLine(void) { ImGui::SameLine(); }
+static inline void igSameLine(float offset_from_start_x, float spacing)
+{
+    ImGui::SameLine(offset_from_start_x, spacing);
+}
 static inline void igPushStyleVar_Vec2(int idx, ImVec2 val)
 {
     ImGui::PushStyleVar((ImGuiStyleVar)idx, val);
