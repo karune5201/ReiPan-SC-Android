@@ -6,6 +6,7 @@
 #include "../gs/reipan_gs.h"
 #include "../io/reipan_file.h"
 #include "../io/reipan_input.h"
+#include "../io/reipan_android_touch.h"
 #include "../io/reipan_menu_mouse.h"
 #include "../io/reipan_game_mouse.h"
 #include "../io/reipan_gyro.h"
@@ -4272,6 +4273,11 @@ void PumpEvents()
     while (ReiPan_HostPollEvent(&event))
     {
         NoteCursorActivity(event);
+#ifdef __ANDROID__
+        /* Observe finger events for the virtual pad before the game's own
+         * handlers see them; menu taps still ride SDL's touch->mouse path. */
+        ReiPan_AndroidTouchEvent(&event);
+#endif
         if (event.type != SDL_EVENT_GAMEPAD_BUTTON_DOWN)
             ReiPan_InputGamepadEvent(event);
         if (ReiPanRmlOptions::CaptureBindingEvent(event))

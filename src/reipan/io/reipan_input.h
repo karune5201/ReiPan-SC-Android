@@ -126,6 +126,11 @@ int ReiPan_InputAnyKeyPressed(void);
 int ReiPan_InputPageKey(void);
 void ReiPan_InputClearKeyboard(void);
 
+// Android touch overlay: 1 while a gamepad tap would be accepted (normal
+// gameplay, focused, no menu/overlay/replay holding input).  The virtual pad in
+// reipan_android_touch.cpp only feeds the engine while this is true.
+int ReiPan_InputTouchGameplayActive(void);
+
 // 1 if logical button `index` (0..15) is currently held by any of its sources.
 int ReiPan_InputButtonHeld(int index);
 

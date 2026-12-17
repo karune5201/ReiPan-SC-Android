@@ -9,6 +9,7 @@
 #include "../rendering/reipan_renderer.h"
 #include "../reipan_config.h"
 #include "../io/reipan_input.h"
+#include "../io/reipan_android_touch.h"
 #include "../io/reipan_paths.h"
 #include "../os/reipan_host.h"
 #include "../reipan_debug.h"
@@ -3785,6 +3786,11 @@ void Draw()
     {
         return;
     }
+#endif
+
+#ifdef __ANDROID__
+    /* Virtual gamepad, drawn above every window via the foreground list. */
+    ReiPan_AndroidTouchDraw();
 #endif
 
     /* Ahead of the menu, so a change made this frame is compared against the

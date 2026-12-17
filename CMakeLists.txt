@@ -26,6 +26,20 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     string(APPEND CMAKE_EXE_LINKER_FLAGS " -static-libstdc++ -static-libgcc")
 endif()
 
+if(ANDROID)
+    # 16 KB page-size devices (Android 15+): every packaged native library,
+    # including the prebuilt FFmpeg libffmpeg.so, must be linked this way or the
+    # loader rejects it.  See https://developer.android.com/guide/practices/page-sizes
+    set(REIPAN_ANDROID_PAGE_SIZE "16384")
+    foreach(reipan_android_linker_var
+            CMAKE_EXE_LINKER_FLAGS
+            CMAKE_SHARED_LINKER_FLAGS
+            CMAKE_MODULE_LINKER_FLAGS)
+        string(APPEND ${reipan_android_linker_var}
+                " -Wl,-z,max-page-size=${REIPAN_ANDROID_PAGE_SIZE}")
+    endforeach()
+endif()
+
 set(REIPAN_ICON "${CMAKE_CURRENT_SOURCE_DIR}/extern/reipan.ico")
 if(WIN32 AND EXISTS "${REIPAN_ICON}")
     set(APP_ICON_RESOURCE_WINDOWS "${CMAKE_CURRENT_SOURCE_DIR}/extern/icon.rc")
@@ -84,8 +98,16 @@ set(REIPAN_INCLUDE_DIRS
 # were compiled as C++ on the PS2 as well, so every translation unit builds as C++.
 set_source_files_properties(${REIPAN_TRANSLATION_UNITS} PROPERTIES LANGUAGE CXX)
 
-add_executable(ReiPan ${REIPAN_SOURCES} ${APP_ICON_RESOURCE_WINDOWS})
-set_target_properties(ReiPan PROPERTIES OUTPUT_NAME "${PROJECT_NAME}")
+if(ANDROID)
+    # SDL's Android bootstrap loads libSDL3.so then libmain.so; build the engine
+    # as a shared object named main so SDLActivity's default library list finds
+    # it.  The APK packager (cmake/reipan_android.cmake) consumes this target.
+    add_library(ReiPan SHARED ${REIPAN_SOURCES})
+    set_target_properties(ReiPan PROPERTIES OUTPUT_NAME "main")
+else()
+    add_executable(ReiPan ${REIPAN_SOURCES} ${APP_ICON_RESOURCE_WINDOWS})
+    set_target_properties(ReiPan PROPERTIES OUTPUT_NAME "${PROJECT_NAME}")
+endif()
 if(WIN32)
     set_property(TARGET ReiPan PROPERTY WIN32_EXECUTABLE "$<NOT:$<CONFIG:Debug>>")
 endif()
@@ -109,6 +131,10 @@ target_link_libraries(ReiPan PRIVATE
     RmlUi::RmlUi
 )
 
+if(ANDROID)
+    target_link_libraries(ReiPan PRIVATE android log)
+endif()
+
 # The MPEG-2 decoder behind sceMpegGetPicture(); see cmake/ffmpeg.cmake.  When
 # Windows prebuilt tree is absent the decoder compiles out. Other hosts
 # build FFmpeg from source.
@@ -128,11 +154,13 @@ if(REIPAN_HAVE_FFMPEG)
     endif()
 endif()
 
-add_custom_command(TARGET ReiPan POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${CMAKE_SOURCE_DIR}/resources"
-            "$<TARGET_FILE_DIR:ReiPan>/resources"
-)
+if(NOT ANDROID)
+    add_custom_command(TARGET ReiPan POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${CMAKE_SOURCE_DIR}/resources"
+                "$<TARGET_FILE_DIR:ReiPan>/resources"
+    )
+endif()
 
 if(WIN32)
     add_custom_command(TARGET ReiPan POST_BUILD
@@ -168,13 +196,15 @@ add_custom_target(deploy_rml DEPENDS ${REIPAN_RML_DEPLOYED})
 add_dependencies(ReiPan deploy_rml)
 
 # The UI's typeface, downloaded by cmake/rmlui.cmake.
-add_custom_command(TARGET ReiPan POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory
-            "$<TARGET_FILE_DIR:ReiPan>/resources/fonts"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${REIPAN_RMLUI_FONT_FILES}
-            "$<TARGET_FILE_DIR:ReiPan>/resources/fonts"
-)
+if(NOT ANDROID)
+    add_custom_command(TARGET ReiPan POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+                "$<TARGET_FILE_DIR:ReiPan>/resources/fonts"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                ${REIPAN_RMLUI_FONT_FILES}
+                "$<TARGET_FILE_DIR:ReiPan>/resources/fonts"
+    )
+endif()
 
 set_property(SOURCE
     src/reipan/io/reipan_log.cpp
@@ -223,3 +253,8 @@ if(MSVC)
 else()
     target_compile_options(ReiPan PRIVATE -w -fpermissive)
 endif()
+
+# ---- Android APK packaging ------------------------------------------------
+# Hands the shared engine object, SDL, FFmpeg and the resources to a hand-rolled
+# aapt2/d8/apksigner pipeline that emits ReiPan.apk (see cmake/reipan_android.cmake).
+include(reipan_android)

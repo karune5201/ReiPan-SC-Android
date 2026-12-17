@@ -28,6 +28,7 @@
 #include "reipan_paths.h"
 
 #include "reipan_file.h"
+#include "reipan_android_storage.h"
 #include "reipan_iso9660.h"
 #include "reipan_slps_data.h"
 #include "../reipan_config.h"
@@ -724,6 +725,33 @@ std::string ComputeDataDir()
                 g_slps_ready ? "compatible" : "incompatible or incomplete");
         return WithTrailingSlash(ParentOf(path));
     }
+    /* Android: SDL_GetBasePath() is an APK asset URL, so "binary beside the
+     * executable" does not exist.  Read from the app's browsable media
+     * directory instead (Android/media/<package>/binary), which the player
+     * populates over adb push or a file manager. */
+#ifdef __ANDROID__
+    if (!overridden)
+    {
+        const char *android_binary = ReiPan_AndroidBinaryDir();
+        if (android_binary != nullptr && android_binary[0] != '\0')
+        {
+            const std::string android_dir = WithTrailingSlash(android_binary);
+            g_data_source = "app media directory (android)";
+            g_slps_ready = MountSlpsRoot(android_dir);
+            SDL_Log("ReiPan paths: data   = %s  (%s)", android_dir.c_str(),
+                    g_data_source);
+            if (!g_slps_ready)
+            {
+                SDL_Log("ReiPan paths: no complete SLPS_255.44 Chinese game "
+                        "data in %s -- copy the extracted Japanese game files "
+                        "there (IMG_BD.BIN + ZERO3.FHD + SLPS_255.44 or a "
+                        "compatible .iso)", android_dir.c_str());
+            }
+            return android_dir;
+        }
+    }
+#endif
+
     const std::string dir = overridden ? WithTrailingSlash(override_dir) :
         WithTrailingSlash(WithTrailingSlash(base != nullptr ? base : ".") + "binary");
     g_data_source = overridden ? "REIPAN_DATA_DIR" : "binary beside the executable";

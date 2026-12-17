@@ -1,5 +1,6 @@
 #include "reipan_input.h"
 
+#include "reipan_android_touch.h"
 #include "reipan_file.h"
 #include "reipan_menu_mouse.h"
 #include "reipan_game_mouse.h"
@@ -144,6 +145,11 @@ static bool AcceptGamepadTaps()
            !IsPadLocked(0) && phase->next == -1 &&
            phase->now == kStoryNormal && phase->leaf != nullptr &&
            phase->leaf->id == kStoryNormal && phase->leaf->state == GPHASE_STATE_RUN;
+}
+
+int ReiPan_InputTouchGameplayActive(void)
+{
+    return AcceptGamepadTaps() ? 1 : 0;
 }
 
 static void SampleGamepadButtons()
@@ -886,6 +892,9 @@ void ReiPan_InputUpdate(void)
     ReiPan_HostPumpEvents();    /* the main thread pumps when the game has its own */
     memcpy(s_key_sample, s_key_pending, sizeof(s_key_sample));
     memset(s_key_pending, 0, sizeof(s_key_pending));
+#ifdef __ANDROID__
+    ReiPan_AndroidTouchMergeKeys(s_key_sample);
+#endif
     SelectGamepad();
     ReplayPromptDevice();
     SampleGamepadButtons();

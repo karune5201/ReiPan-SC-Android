@@ -1,0 +1,144 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+
+    env:
+      ANDROID_NDK_VERSION: 28.0.13004108
+      ANDROID_ABI: arm64-v8a
+      ANDROID_PLATFORM: android-21
+      ANDROID_TARGET_SDK: '35'
+      ANDROID_BUILD_TOOLS_VERSION: '35.0.0'
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER="$(find "${ANDROID_SDK_ROOT}/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          test -x "${SDKMANAGER}"
+          echo "Using ${SDKMANAGER}"
+          yes | "${SDKMANAGER}" --licenses >/dev/null || true
+          "${SDKMANAGER}" "platform-tools"
+          "${SDKMANAGER}" "platforms;android-${ANDROID_TARGET_SDK}"
+          "${SDKMANAGER}" "build-tools;${ANDROID_BUILD_TOOLS_VERSION}"
+          "${SDKMANAGER}" "ndk;${ANDROID_NDK_VERSION}"
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: android-${{ runner.os }}-ndk-${{ env.ANDROID_NDK_VERSION }}-${{ env.ANDROID_ABI }}
+          max-size: 2G
+
+      - name: Cache CMake FetchContent sources
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/cmake/fetchcontent
+          key: fetchcontent-${{ runner.os }}-${{ hashFiles('cmake/**', 'CMakeLists.txt') }}
+          restore-keys: |
+            fetchcontent-${{ runner.os }}-
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build zip python3
+
+      - name: Export Android environment
+        run: |
+          echo "ANDROID_HOME=${ANDROID_SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Verify Android FFmpeg and shader inputs
+        run: |
+          test -f extern/ffmpeg-android/${ANDROID_ABI}/include/libavcodec/avcodec.h
+          test -f extern/ffmpeg-android/${ANDROID_ABI}/lib/libffmpeg.so
+          file extern/ffmpeg-android/${ANDROID_ABI}/lib/libffmpeg.so
+          count=$(ls resources/shaders/spirv/*.spv | wc -l)
+          echo "Checked-in SPIR-V modules: ${count}"
+          test "${count}" -ge 1
+
+      - name: Configure CMake
+        run: |
+          cmake --version
+          cmake -S . -B build-android \
+            -G Ninja \
+            -DFETCHCONTENT_BASE_DIR="${HOME}/.cache/cmake/fetchcontent" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI="${ANDROID_ABI}" \
+            -DANDROID_PLATFORM="${ANDROID_PLATFORM}" \
+            -DANDROID_STL=c++_shared \
+            -DSDL_ANDROID_HOME="${ANDROID_HOME}" \
+            -DSDL_ANDROID_BUILD_TOOLS_ROOT="${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}" \
+            -DREIPAN_ANDROID_APK=ON \
+            -DREIPAN_ANDROID_TARGET_SDK="${ANDROID_TARGET_SDK}" \
+            -DREIPAN_COMPILE_SHADERS=OFF \
+            -DREIPAN_ANDROID_FFMPEG_ROOT="${GITHUB_WORKSPACE}/extern/ffmpeg-android"
+
+      - name: Build APK
+        run: |
+          cmake --build build-android \
+            --target ReiPan-apk \
+            --parallel 2
+
+      - name: Verify signed APK and bundled shaders
+        run: |
+          "${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner" verify --verbose build-android/ReiPan.apk
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          lib_dir = 'lib/' + os.environ['ANDROID_ABI']
+          shaders = sorted(Path('resources/shaders/hlsl').glob('*.hlsl'))
+          if not shaders:
+              raise SystemExit('No HLSL shaders found')
+          with ZipFile('build-android/ReiPan.apk') as apk:
+              libraries = ('libmain.so', 'libffmpeg.so', 'libc++_shared.so')
+              entries = ('AndroidManifest.xml', 'classes.dex', *(f'{lib_dir}/{lib}' for lib in libraries))
+              for entry in entries:
+                  if apk.getinfo(entry).file_size == 0:
+                      raise SystemExit(f'Empty APK entry: {entry}')
+              for shader in shaders:
+                  entry = f'assets/resources/shaders/spirv/{shader.stem}.spv'
+                  with apk.open(entry) as module:
+                      if module.read(4) != b'\x03\x02\x23\x07':
+                          raise SystemExit(f'Invalid SPIR-V header: {entry}')
+              for font in ('assets/resources/fonts/CrimsonText-Regular.ttf',
+                           'assets/resources/fonts/LXGWWenKaiGB-Medium.ttf'):
+                  if apk.getinfo(font).file_size == 0:
+                      raise SystemExit(f'Empty APK font: {font}')
+          print(f'Verified {len(shaders)} SPIR-V modules and UI fonts in the APK')
+          PY
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: 零刺青之声-Android-${{ env.ANDROID_ABI }}
+          path: build-android/ReiPan.apk
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true

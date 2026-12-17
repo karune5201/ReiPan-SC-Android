@@ -21,6 +21,108 @@ set(REIPAN_FFMPEG_ROOT "${CMAKE_SOURCE_DIR}/extern/ffmpeg"
 set(REIPAN_FFMPEG_LIBS avcodec avutil swscale)
 set(REIPAN_HAVE_FFMPEG OFF)
 
+if(ANDROID)
+    # Android links a prebuilt merged libffmpeg.so (built against c++_shared with
+    # the MPEG-2 decoder enabled) shipped under extern/ffmpeg-android/<abi>/.
+    set(REIPAN_ANDROID_FFMPEG_ROOT
+            "${CMAKE_SOURCE_DIR}/extern/ffmpeg-android"
+            CACHE PATH "Root containing Android FFmpeg prebuilt libraries, grouped by ABI.")
+    set(REIPAN_ANDROID_FFMPEG_INCLUDE_DIR ""
+            CACHE PATH "Optional Android FFmpeg include directory containing libavcodec/avcodec.h.")
+    set(REIPAN_ANDROID_FFMPEG_LIBRARY ""
+            CACHE FILEPATH "Optional path to a merged Android libffmpeg.so.")
+
+    set(FFMPEG_ROOT "${REIPAN_ANDROID_FFMPEG_ROOT}/${ANDROID_ABI}")
+    set(FFMPEG_INCLUDE_DIR)
+    foreach(ffmpeg_include_dir
+            "${REIPAN_ANDROID_FFMPEG_INCLUDE_DIR}"
+            "${FFMPEG_ROOT}/include"
+            "${REIPAN_ANDROID_FFMPEG_ROOT}/include")
+        if(ffmpeg_include_dir
+                AND EXISTS "${ffmpeg_include_dir}/libavcodec/avcodec.h")
+            set(FFMPEG_INCLUDE_DIR "${ffmpeg_include_dir}")
+            break()
+        endif()
+    endforeach()
+    if(NOT FFMPEG_INCLUDE_DIR)
+        message(FATAL_ERROR
+                "Android FFmpeg headers (libavcodec/avcodec.h) were not found for "
+                "${ANDROID_ABI} under ${REIPAN_ANDROID_FFMPEG_ROOT}.")
+    endif()
+
+    set(REIPAN_ANDROID_FFMPEG_SINGLE_LIBRARY)
+    if(REIPAN_ANDROID_FFMPEG_LIBRARY)
+        if(EXISTS "${REIPAN_ANDROID_FFMPEG_LIBRARY}")
+            set(REIPAN_ANDROID_FFMPEG_SINGLE_LIBRARY
+                    "${REIPAN_ANDROID_FFMPEG_LIBRARY}")
+        else()
+            message(FATAL_ERROR
+                    "REIPAN_ANDROID_FFMPEG_LIBRARY does not exist: "
+                    "${REIPAN_ANDROID_FFMPEG_LIBRARY}")
+        endif()
+    else()
+        foreach(ffmpeg_lib_dir "${FFMPEG_ROOT}/lib" "${FFMPEG_ROOT}")
+            if(EXISTS "${ffmpeg_lib_dir}/libffmpeg.so")
+                set(REIPAN_ANDROID_FFMPEG_SINGLE_LIBRARY
+                        "${ffmpeg_lib_dir}/libffmpeg.so")
+                break()
+            endif()
+        endforeach()
+    endif()
+
+    if(REIPAN_ANDROID_FFMPEG_SINGLE_LIBRARY)
+        message(STATUS
+                "Using Android FFmpeg library: "
+                "${REIPAN_ANDROID_FFMPEG_SINGLE_LIBRARY}")
+        message(STATUS
+                "Prebuilt Android FFmpeg must be linked with "
+                "-Wl,-z,max-page-size=16384 for 16 KB page-size devices.")
+
+        add_library(ffmpeg SHARED IMPORTED)
+        set_target_properties(ffmpeg PROPERTIES
+                IMPORTED_LOCATION "${REIPAN_ANDROID_FFMPEG_SINGLE_LIBRARY}"
+                INTERFACE_INCLUDE_DIRECTORIES "${FFMPEG_INCLUDE_DIR}"
+                INTERFACE_LINK_LIBRARIES "android;log")
+
+        foreach(ffmpeg_lib IN LISTS REIPAN_FFMPEG_LIBS)
+            add_library(${ffmpeg_lib} INTERFACE IMPORTED)
+            set_target_properties(${ffmpeg_lib} PROPERTIES
+                    INTERFACE_INCLUDE_DIRECTORIES "${FFMPEG_INCLUDE_DIR}"
+                    INTERFACE_LINK_LIBRARIES ffmpeg)
+        endforeach()
+
+        set(REIPAN_ANDROID_SHARED_LIB_TARGETS ffmpeg)
+    else()
+        foreach(ffmpeg_lib IN LISTS REIPAN_FFMPEG_LIBS)
+            set(ffmpeg_lib_path)
+            foreach(ffmpeg_lib_dir "${FFMPEG_ROOT}/lib" "${FFMPEG_ROOT}")
+                if(EXISTS "${ffmpeg_lib_dir}/lib${ffmpeg_lib}.so")
+                    set(ffmpeg_lib_path
+                            "${ffmpeg_lib_dir}/lib${ffmpeg_lib}.so")
+                    break()
+                endif()
+            endforeach()
+            if(NOT ffmpeg_lib_path)
+                message(FATAL_ERROR
+                        "Android FFmpeg library lib${ffmpeg_lib}.so was not found "
+                        "for ${ANDROID_ABI} under ${REIPAN_ANDROID_FFMPEG_ROOT}.")
+            endif()
+            add_library(${ffmpeg_lib} SHARED IMPORTED)
+            set_target_properties(${ffmpeg_lib} PROPERTIES
+                    IMPORTED_LOCATION "${ffmpeg_lib_path}"
+                    INTERFACE_INCLUDE_DIRECTORIES "${FFMPEG_INCLUDE_DIR}"
+                    INTERFACE_LINK_LIBRARIES "android;log")
+        endforeach()
+
+        set(REIPAN_ANDROID_SHARED_LIB_TARGETS ${REIPAN_FFMPEG_LIBS})
+    endif()
+
+    set(REIPAN_HAVE_FFMPEG ON)
+    message(STATUS
+            "FFmpeg (Android ${ANDROID_ABI}) -- video decoding enabled.")
+    return()
+endif()
+
 if(NOT WIN32)
     enable_language(C)
     include(FetchContent)
