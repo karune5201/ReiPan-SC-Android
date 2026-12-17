@@ -1472,6 +1472,8 @@ void ReiPan_AndroidPadProcessEvent(const SDL_Event *event)
 
 void ReiPan_AndroidPadTick(void)
 {
+    static int s_tick_log = 0;
+    if (s_tick_log < 3) { SDL_Log("ReiPan pad: tick #%d", s_tick_log); ++s_tick_log; }
     EnsureLayout();
     const ScreenInfo sc = GetScreenInfo();
     if (g_edit_mode)
@@ -1509,6 +1511,8 @@ void ReiPan_AndroidPadTick(void)
 
 void ReiPan_AndroidPadRender(void)
 {
+    static int s_render_log = 0;
+    if (s_render_log < 3) { SDL_Log("ReiPan pad: render #%d page=%d edit=%d", s_render_log, g_page, (int)g_edit_mode); ++s_render_log; }
     EnsureLayout();
     const ScreenInfo sc = GetScreenInfo();
     if (sc.w <= 0.0f || sc.h <= 0.0f) return;

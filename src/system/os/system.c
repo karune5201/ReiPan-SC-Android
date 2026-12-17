@@ -38,6 +38,7 @@
 #include "system/pad/pad.h"             // pad_wrk / PadInitAll
 
 #include "reipan/io/reipan_log.h"       // PC: ReiPan_LogInit
+#include "reipan/os/reipan_crash_handler.h"  // native crash -> reipan_crash.log
 #include "reipan/os/reipan_host.h"      // PC: ReiPan_HostMain
 #include "reipan/os/reipan_pacing.h"    // PC: ReiPan_ResolveVBlankWait
 #include "reipan/reipan_profiler.h"     // PC: ReiPan_ProfilerRecordVblankPacing
@@ -648,6 +649,7 @@ static int GameMain(void)
 int main(int, char **)
 {
     ReiPan_LogInit();
+    ReiPan_CrashHandlerInstall(ReiPan_PathUserDir());
 #ifdef REIPAN_SLPS_25544_CHS
     if (ReiPan_PathHasGameFiles() == 0)
     {
