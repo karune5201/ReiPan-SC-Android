@@ -118,6 +118,13 @@ int ReiPan_PadBridgeOpenSettings(void)
     return ReiPan_RmlOptionsOpen(REIPAN_RML_OPTIONS_FROM_PAUSE);
 }
 
+int ReiPan_PadBridgeToggleDebugBar(void)
+{
+    // 调试 toggles the Dear ImGui developer menu bar (the same bar F1 shows).
+    ReiPanUi::ToggleMainMenuBar();
+    return 1;
+}
+
 const char *MikuPan_Translate(const char *text)
 {
     if (text == nullptr)
