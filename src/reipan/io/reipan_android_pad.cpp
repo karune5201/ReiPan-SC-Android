@@ -398,11 +398,10 @@ bool ItemShown(int index, int page)
 {
     if (g_items[index].hidden && !g_edit_mode) return false;
     if ((g_items[index].page_mask & (1u << page)) == 0) return false;
-    /* While the ImGui debug menu bar is open only the 调试 button stays on
-     * screen, so the player can still close it; the rest of the pad hides so
-     * it does not sit over the debug menus. */
-    if (!g_edit_mode && MikuPan_UiIsMenuOpen() != 0 &&
-        g_items[index].behavior != B_DEBUG)
+    /* While the ImGui debug menu bar is open the whole pad hides, including the
+     * 调试 button: the bar itself now carries a close button, so nothing needs to
+     * stay on screen to dismiss it. */
+    if (!g_edit_mode && MikuPan_UiIsMenuOpen() != 0)
     {
         return false;
     }
@@ -1072,8 +1071,11 @@ int AddBehaviorToPage(Behavior b)
     it.hidden = false;
     it.label = LabelForBehavior(b);
     const int n = g_item_count;
-    it.x = 1040.0f + (n % 6) * 110.0f;
-    it.y = 560.0f + (n % 6) * 110.0f;
+    /* Spawn in the lower part of the canvas, well below the editor panel at the
+     * top centre, so the new control is not covered by the panel and can be
+     * grabbed and dragged immediately. */
+    it.x = 200.0f + static_cast<float>((n * 220) % 2100);
+    it.y = 1200.0f - static_cast<float>((n % 3) * 120);
     g_items[n] = it;
     g_edit_selected = n;
     g_item_count = n + 1;
