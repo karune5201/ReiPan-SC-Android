@@ -89,6 +89,24 @@ const char *ReiPan_LogPath(void);
 void ReiPan_LogFlush(void);
 
 /*
+ * The in-memory tail of the log, for the on-device Log window.  A fixed ring
+ * of the most recent records (level + stream tag + text), independent of the
+ * file.  Read it line by line rather than as one blob so a very long tail does
+ * not have to be copied twice:
+ *
+ *   int n = ReiPan_LogHistoryCount();
+ *   char buf[1200];
+ *   for (int i = 0; i < n; ++i)
+ *       if (ReiPan_LogHistoryLine(i, buf, sizeof buf) > 0) ...
+ *
+ * Count/Line are safe to call from the render thread while the game's threads
+ * keep logging; Line copies under the lock and truncates to buffer_size-1.
+ */
+int  ReiPan_LogHistoryCount(void);
+int  ReiPan_LogHistoryLine(int index, char *buffer, int buffer_size); /* bytes copied, or -1 */
+void ReiPan_LogHistoryClear(void);
+
+/*
  * The ROM's printf.  Not called by name anywhere: sdk/pc_prefix.h routes
  * printf() here for every translation unit.  printf-compatible, including the
  * return value, and line-buffered per thread so that a reporter which writes

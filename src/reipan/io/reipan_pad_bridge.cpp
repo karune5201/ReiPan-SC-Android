@@ -25,7 +25,16 @@ int MikuPan_UiIsMenuOpen(void)
     return ReiPanUi::MainMenuBarVisible() ? 1 : 0;
 }
 void MikuPan_UiCloseMenu(void) { ReiPanUi::SetMainMenuBarVisible(false); }
-void MikuPan_UiToggleMenu(void) { ReiPanUi::ToggleMainMenuBar(); }
+void MikuPan_UiToggleMenu(void)
+{
+    /* The overlay menu is an in-game tool.  On the title screen there is
+     * nothing to configure and the bar would sit over the launcher, so the
+     * pad's 设置 button is inert until a game is running. */
+    if (ReiPan_PadBridgeInGame())
+    {
+        ReiPanUi::ToggleMainMenuBar();
+    }
+}
 int MikuPan_RmlOptionsIsOpen(void) { return 0; }
 void MikuPan_RmlOptionsHandleCancel(void) {}
 int MikuPan_RmlSaveLoadIsOpen(void) { return 0; }

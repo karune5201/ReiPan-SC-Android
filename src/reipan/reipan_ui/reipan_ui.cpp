@@ -11,6 +11,9 @@
 #include "../io/reipan_input.h"
 #include "../io/reipan_android_pad.h"
 #include "../io/reipan_paths.h"
+#include "../io/reipan_file.h"
+#include "../io/reipan_log.h"
+#include "../io/reipan_android_storage.h"
 #include "../os/reipan_host.h"
 #include "../reipan_debug.h"
 #include "../debug/reipan_assists.h"
@@ -33,15 +36,27 @@
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_misc.h>
+#include <SDL3/SDL_system.h>
 #include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_video.h>
+
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdio>
+#include <vector>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+
+#ifdef __ANDROID__
+extern "C" int ReiPan_PadBridgeInGame(void);
+#endif
 
 namespace
 {
@@ -58,6 +73,127 @@ bool g_frame_rendered;
 bool g_previous_rb;
 bool g_windowing_chord_latched;
 bool g_show_main_menu_bar = true;
+
+/* Backing store for the CJK UI font.  ImGui 1.92 rasterises glyphs from the
+ * font bytes on demand, so the buffer has to live for the whole run; keeping it
+ * here (not a local in Init) is deliberate -- see the font setup in Init(). */
+static std::vector<unsigned char> s_ui_font_data;
+
+#ifdef __ANDROID__
+static bool g_show_log_window = false;
+
+static std::string CollectLogHistory()
+{
+    std::string out;
+    char        line[1200];
+    const int   count = ReiPan_LogHistoryCount();
+    for (int i = 0; i < count; ++i)
+    {
+        const int n = ReiPan_LogHistoryLine(i, line, (int)sizeof(line));
+        if (n > 0)
+        {
+            out.append(line, (size_t)n);
+            out.push_back('\n');
+        }
+    }
+    return out;
+}
+
+static void AndroidExportLogToFile(const std::string &text)
+{
+    /* A guaranteed copy beside the game data first, because the SAF picker
+     * below is asynchronous and the user may cancel it. */
+    const char *media = ReiPan_AndroidMediaRoot();
+    if (media != nullptr)
+    {
+        const std::string path = std::string(media) + "reipan-log.txt";
+        if (FILE *f = std::fopen(path.c_str(), "wb"))
+        {
+            std::fwrite(text.data(), 1, text.size(), f);
+            std::fclose(f);
+            SDL_Log("ReiPan: log exported to %s", path.c_str());
+        }
+    }
+
+    /* Then offer the system "save as" dialog -- GameActivity.exportLog(), the
+     * same entry point the MikuPan build uses. */
+    JNIEnv *env      = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject activity = (jobject)SDL_GetAndroidActivity();
+    if (env == nullptr || activity == nullptr)
+    {
+        return;
+    }
+    jclass cls = env->GetObjectClass(activity);
+    if (cls == nullptr)
+    {
+        return;
+    }
+    jmethodID mid = env->GetMethodID(cls, "exportLog",
+                                     "(Ljava/lang/String;Ljava/lang/String;)V");
+    if (mid != nullptr)
+    {
+        jstring jtext = env->NewStringUTF(text.c_str());
+        jstring jname = env->NewStringUTF("reipan-log.txt");
+        env->CallVoidMethod(activity, mid, jtext, jname);
+        if (env->ExceptionCheck())
+        {
+            env->ExceptionClear();
+        }
+        env->DeleteLocalRef(jtext);
+        env->DeleteLocalRef(jname);
+    }
+    env->DeleteLocalRef(cls);
+}
+
+static void DrawAndroidLogWindow()
+{
+    if (!g_show_log_window)
+    {
+        return;
+    }
+    const ImGuiIO &io = ImGui::GetIO();
+    ImGui::SetNextWindowSize(
+        ImVec2(io.DisplaySize.x * 0.72f, io.DisplaySize.y * 0.62f),
+        ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Log", &g_show_log_window))
+    {
+        ImGui::End();
+        return;
+    }
+    if (ImGui::Button("Copy log"))
+    {
+        ImGui::SetClipboardText(CollectLogHistory().c_str());
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear log"))
+    {
+        ReiPan_LogHistoryClear();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Export log"))
+    {
+        AndroidExportLogToFile(CollectLogHistory());
+    }
+    ImGui::Separator();
+    ImGui::BeginChild("reipan_log_scroll", ImVec2(0, 0), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_HorizontalScrollbar);
+    char      line[1200];
+    const int count = ReiPan_LogHistoryCount();
+    for (int i = 0; i < count; ++i)
+    {
+        if (ReiPan_LogHistoryLine(i, line, (int)sizeof(line)) > 0)
+        {
+            ImGui::TextUnformatted(line);
+        }
+    }
+    if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f)
+    {
+        ImGui::SetScrollHereY(1.0f);
+    }
+    ImGui::EndChild();
+    ImGui::End();
+}
+#endif
 bool g_show_performance_summary;
 /* Summary trimmed to its first line.  The frame rate is the figure worth
  * leaving on screen; the rest of the block is for when something is wrong. */
@@ -1993,6 +2129,7 @@ void DrawDisplaySettingsMenu()
             ReiPan_AndroidPadSaveSettings();
         }
     }
+    ImGui::MenuItem("Show log", nullptr, &g_show_log_window);
 #endif
     ImGui::Separator();
 
@@ -3608,15 +3745,86 @@ bool Init(SDL_Window *window, SDL_GPUDevice *device,
     io.IniFilename = nullptr;
     ApplyTormentedStyle();
     ApplyTormentedPlotStyle();
-    const std::string chinese_font = ReiPanUiLocale::ChineseFontPath();
-    if (!chinese_font.empty())
+
+    /*  A phone packs a 1080x1920-class framebuffer into a hand-sized panel, and
+     *  ImGui draws in framebuffer pixels -- so at the stock 13 px the whole UI
+     *  is unreadably tiny.  Scale the style, and the base font with it, off the
+     *  drawable height.  Desktop keeps a factor of 1. */
+    float ui_scale = 1.0f;
+#ifdef __ANDROID__
     {
-        ImGui::GetStyle().FontSizeBase = 16.0f;
+        int pixel_w = 0, pixel_h = 0;
+        SDL_GetWindowSizeInPixels(window, &pixel_w, &pixel_h);
+        if (pixel_h > 0)
+        {
+            ui_scale = std::clamp((float)pixel_h / 900.0f, 1.0f, 2.5f);
+        }
+    }
+#endif
+    if (ui_scale != 1.0f)
+    {
+        ImGui::GetStyle().ScaleAllSizes(ui_scale);
+    }
+    const float base_font_px = 16.0f * ui_scale;
+
+    /*  The UI needs a CJK face or every Chinese label -- the on-screen pad
+     *  captions among them -- renders as "??".  ChineseFontPath() only answers
+     *  on Windows (a system font); PortFontPath() resolves the bundled LXGW
+     *  WenKai the launcher already ships for RmlUi, and answers on Android too.
+     *  Read it through the asset reader and hand the atlas the bytes from
+     *  memory: ImGui cannot AddFontFromFileTTF an APK asset, whose "path" is not
+     *  a real filesystem path.  The buffer must outlive the atlas (ImGui 1.92
+     *  rasterises glyphs on demand), hence the file-static s_ui_font_data. */
+    std::string ui_font_path = ReiPanUiLocale::PortFontPath();
+    if (ui_font_path.empty())
+    {
+        ui_font_path = ReiPanUiLocale::ChineseFontPath();
+    }
+
+    bool font_loaded = false;
+    if (!ui_font_path.empty())
+    {
+        const int64_t font_size = ReiPan_FileSize(ui_font_path.c_str());
+        if (font_size > 0)
+        {
+            s_ui_font_data.resize((size_t)font_size);
+            if (ReiPan_FileReadAt(ui_font_path.c_str(), 0, s_ui_font_data.data(),
+                                  s_ui_font_data.size()))
+            {
+                ImFontConfig cfg;
+                cfg.FontDataOwnedByAtlas = false;
+                ImFont *font = io.Fonts->AddFontFromMemoryTTF(
+                    s_ui_font_data.data(), (int)s_ui_font_data.size(),
+                    base_font_px, &cfg, nullptr);
+                if (font != nullptr)
+                {
+                    io.FontDefault             = font;
+                    ImGui::GetStyle().FontSizeBase = base_font_px;
+                    font_loaded                = true;
+                }
+            }
+        }
+        if (!font_loaded)
+        {
+            ImFont *font =
+                io.Fonts->AddFontFromFileTTF(ui_font_path.c_str(), base_font_px);
+            if (font != nullptr)
+            {
+                io.FontDefault                 = font;
+                ImGui::GetStyle().FontSizeBase = base_font_px;
+                font_loaded                    = true;
+            }
+        }
+        if (!font_loaded)
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                        "ReiPan: unable to load Chinese UI font %s",
+                        ui_font_path.c_str());
+        }
+    }
+    if (!font_loaded)
+    {
         io.FontDefault = io.Fonts->AddFontDefault();
-        ImFontConfig fallback;
-        fallback.MergeMode = true;
-        if (io.Fonts->AddFontFromFileTTF(chinese_font.c_str(), 16.0f, &fallback) == nullptr)
-            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "ReiPan: unable to load Windows Chinese UI font");
     }
     g_platform_initialized = ImGui_ImplSDL3_InitForSDLGPU(window);
     if (!g_platform_initialized)
@@ -3811,6 +4019,15 @@ void Draw()
 #ifdef __ANDROID__
     /* Virtual gamepad, drawn above every window via the foreground list. */
     ReiPan_AndroidPadRender();
+
+    /* The overlay menu is in-game only: drop it the moment we are no longer
+     * inside a running game so it never covers the title/menus. */
+    if (!ReiPan_PadBridgeInGame())
+    {
+        g_show_main_menu_bar = false;
+    }
+
+    DrawAndroidLogWindow();
 #endif
 
     /* Ahead of the menu, so a change made this frame is compared against the

@@ -63,8 +63,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <deque>
 #include <exception>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -143,6 +146,13 @@ struct PendingRecord
 };
 std::vector<PendingRecord> g_startup_records;
 constexpr std::size_t      kMaxStartupRecords = 256;
+
+/* Latest records, kept in memory so the on-device Log window can show what the
+ * file holds without re-reading it.  See reiPan_LogHistory*() below. */
+std::mutex               g_history_mutex;
+std::deque<std::string>  g_history;
+constexpr std::size_t    kHistoryMaxLines = 800;
+constexpr std::size_t    kHistoryMaxChars = 1024;
 
 /* ---- level ------------------------------------------------------------- */
 
@@ -335,6 +345,53 @@ spdlog::level::level_enum SdlLevel(SDL_LogPriority priority)
 
 void EnsureLog();
 
+/* One formatted record for the in-memory ring the Log window reads. */
+void AppendHistory(spdlog::level::level_enum level, bool from_rom,
+                   const char *text, std::size_t length)
+{
+    /* The ROM's tracing fires thousands of times a second; copying every one
+     * into the ring would cost more than the log is worth on a phone.  Keep
+     * the port stream whole and the ROM's warnings/errors only. */
+    if (from_rom && level < spdlog::level::warn)
+    {
+        return;
+    }
+
+    char          stamp[16];
+    std::time_t   now = std::time(nullptr);
+    std::tm       parts;
+#if defined(_WIN32)
+    localtime_s(&parts, &now);
+#else
+    localtime_r(&now, &parts);
+#endif
+    std::snprintf(stamp, sizeof(stamp), "%02d:%02d:%02d", parts.tm_hour,
+                  parts.tm_min, parts.tm_sec);
+
+    if (length > kHistoryMaxChars)
+    {
+        length = kHistoryMaxChars;
+    }
+
+    const spdlog::string_view_t level_name = spdlog::level::to_string_view(level);
+    std::string line;
+    line.reserve(length + 28);
+    line += '[';
+    line += stamp;
+    line += "] [";
+    line.append(level_name.data(), level_name.size());
+    line += "] ";
+    line += from_rom ? "rom  " : "port ";
+    line.append(text, length);
+
+    std::lock_guard<std::mutex> lock(g_history_mutex);
+    g_history.push_back(std::move(line));
+    while (g_history.size() > kHistoryMaxLines)
+    {
+        g_history.pop_front();
+    }
+}
+
 void Emit(spdlog::level::level_enum level, bool from_rom, const char *text,
           std::size_t length)
 {
@@ -342,6 +399,8 @@ void Emit(spdlog::level::level_enum level, bool from_rom, const char *text,
     {
         return;
     }
+
+    AppendHistory(level, from_rom, text, length);
 
     if (!g_ready)
     {
@@ -730,6 +789,40 @@ int ReiPan_LogPrintf(const char *fmt, ...)
     result = ReiPan_LogVPrintf(fmt, ap);
     va_end(ap);
     return result;
+}
+
+int ReiPan_LogHistoryCount(void)
+{
+    std::lock_guard<std::mutex> lock(g_history_mutex);
+    return (int)g_history.size();
+}
+
+int ReiPan_LogHistoryLine(int index, char *buffer, int buffer_size)
+{
+    if (buffer == nullptr || buffer_size <= 0)
+    {
+        return -1;
+    }
+    std::lock_guard<std::mutex> lock(g_history_mutex);
+    if (index < 0 || (std::size_t)index >= g_history.size())
+    {
+        return -1;
+    }
+    const std::string &line = g_history[(std::size_t)index];
+    std::size_t        n    = line.size();
+    if (n > (std::size_t)(buffer_size - 1))
+    {
+        n = (std::size_t)(buffer_size - 1);
+    }
+    std::memcpy(buffer, line.data(), n);
+    buffer[n] = '\0';
+    return (int)n;
+}
+
+void ReiPan_LogHistoryClear(void)
+{
+    std::lock_guard<std::mutex> lock(g_history_mutex);
+    g_history.clear();
 }
 
 }
