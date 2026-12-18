@@ -762,7 +762,6 @@ bool Load(const FileRegion &catalog, const FileRegion &archive,
         const File &msg_n = native[MSG_OBJ];
         const File &sub_n = native[SUBTITLE_OBJ];
         const File &fnt_n = native[FONT_TEX_PK4];
-        const File &cap_n = native[CAPTION_PHF];
         if (SDL_strcasecmp(msg_n.name, "reipan_msg.obj") != 0 ||
             SDL_strcasecmp(sub_n.name, "reipan_subtitle.obj") != 0 ||
             SDL_strcasecmp(fnt_n.name, "font_tex.pk4") != 0)
@@ -776,13 +775,12 @@ bool Load(const FileRegion &catalog, const FileRegion &archive,
         constexpr size_t messageLimit = FONT_TEX_ADRS - MSG_DATA_ADRS;
         Bytes messages = ReadMember(archive, msg_n, messageLimit - 15);
         Bytes subtitles = ReadMember(archive, sub_n, kMetadataLimit);
-        Bytes caption = ReadMember(archive, cap_n, kMetadataLimit);
         Bytes widths = FontWidths(elf);
-        if (widths.empty() || messages.empty() || subtitles.empty() || caption.empty())
+        if (widths.empty() || messages.empty() || subtitles.empty())
         {
             SDL_Log("ReiPan slps: 7724 converted disc parts unreadable "
-                    "(widths=%zu msg=%zu sub=%zu cap=%zu)",
-                    widths.size(), messages.size(), subtitles.size(), caption.size());
+                    "(widths=%zu msg=%zu sub=%zu)",
+                    widths.size(), messages.size(), subtitles.size());
             return false;
         }
         if (!HasMessageTable(messages))
@@ -800,8 +798,24 @@ bool Load(const FileRegion &catalog, const FileRegion &archive,
             *archiveUsed = used;
         if (!mount)
             return true;
-        Bytes catalog_bytes = fhd;
-        mounted = {std::move(catalog_bytes), std::move(widths), std::move(caption),
+        Pad(messages, 16);
+        // Build the same shell layout the JP path uses; the EU caption blob is
+        // not a B2dFile at all, so synthesise it exactly like the 7324 branch.
+        Bytes caption = CaptionLayout();
+        // native slot == engine slot for this disc, so copy straight through and
+        // only override the language files (data served through the path overlays).
+        std::vector<File> files = native;
+        const auto loose_file = [](const char *folder, const char *name, const Bytes &bytes,
+                                   uint8_t label, uint32_t sector) {
+            return File{folder, name, uint32_t(bytes.size()), uint32_t(bytes.size() * 2), sector, label};
+        };
+        for (int i = MSG_OBJ; i <= MSG_I_OBJ; ++i)
+            files[i] = loose_file(msg_n.folder, "reipan_msg.obj", messages, msg_n.label, msg_n.sector);
+        files[SUBTITLE_OBJ] = loose_file(sub_n.folder, "reipan_subtitle.obj", subtitles,
+                                        sub_n.label, sub_n.sector);
+        for (int i = CAPTION_PHF; i < CAPTION_PHF + 5; ++i)
+            files[i] = loose_file("bin/data/2ddata/b2d/", "reipan_caption.b2d", caption, 4, 0);
+        mounted = {WriteCatalog(files), std::move(widths), std::move(caption),
                    std::move(messages), std::move(subtitles)};
         for (size_t i = 0; i < mounted.size(); ++i)
             ReiPan_FileMapMemory(kVirtualPaths[i], mounted[i].data(), mounted[i].size());

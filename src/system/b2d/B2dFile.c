@@ -3,6 +3,7 @@
 // decompilation. See B2dFile.h for the file format and the commands.
 
 #include <string.h>
+#include <stdio.h>
 
 #include "system/b2d/B2dFile.h"
 #include "system/b2d/B2dCtl.h"          // item creators, B2dPartAddKey, B2dErrPrint
@@ -645,6 +646,18 @@ int B2dFileSetup(int handle, const void *b2d)
     if ((u_int)handle >= B2D_ENTRY_MAX)
     {
         B2dErrPrint(-1, b2d_file_c, 0x417, 0);
+        return -1;
+    }
+
+    const B2D_FILE_HEAD *head = (const B2D_FILE_HEAD *)b2d;
+    if (head == nullptr || head->magic != 0x00643262 || head->cmd_ofs < 16 ||
+        head->ncmd < 0 || head->ncmd > 0x20000 || head->cmd_ofs > 0x400000)
+    {
+        B2dErrPrint(-1, b2d_file_c, 0x417, 0);
+        fprintf(stderr,
+                "[ReiPan] B2dFileSetup: reject bad b2d handle=%d magic=0x%08x cmd_ofs=%d str_ofs=%d ncmd=%d\n",
+                handle, head ? (unsigned)head->magic : 0u, head ? head->cmd_ofs : -1,
+                head ? head->str_ofs : -1, head ? head->ncmd : -1);
         return -1;
     }
 
