@@ -391,12 +391,41 @@ void RefineDocumentWording(Bytes &messages)
 
 std::vector<File> NativeFiles(const Bytes &catalog)
 {
-    if (catalog.size() < sizeof(CDDAT_HEADER) || ReadWord(catalog, 0) != CDDAT_FHD_MAGIC ||
-        ReadWord(catalog, 4) != 100 || ReadWord(catalog, 0x0c) != kNativeCount)
+    const auto hex16 = [&catalog](char *out, size_t maxbytes) {
+        static const char *d = "0123456789abcdef";
+        size_t p = 0;
+        const size_t n = catalog.size() < maxbytes ? catalog.size() : maxbytes;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const unsigned b = catalog[i];
+            out[p++] = d[b >> 4];
+            out[p++] = d[b & 15];
+            out[p++] = ' ';
+        }
+        out[p] = 0;
+    };
+    char hx[64] = {0};
+    if (catalog.size() < sizeof(CDDAT_HEADER))
+    {
+        SDL_Log("ReiPan slps: ZERO3.FHD too small (%zu bytes; need >= %zu)", catalog.size(), sizeof(CDDAT_HEADER));
         return {};
+    }
+    const uint32_t magic = ReadWord(catalog, 0);
+    const uint32_t version = ReadWord(catalog, 4);
+    const uint32_t fnum = ReadWord(catalog, 0x0c);
+    if (magic != CDDAT_FHD_MAGIC || version != 100 || fnum != kNativeCount)
+    {
+        hex16(hx, 16);
+        SDL_Log("ReiPan slps: ZERO3.FHD header mismatch: magic=0x%08x (want 0x%08x) version=%u (want 100) file_num=%u (want %u) bytes=[%s]",
+                magic, (uint32_t)CDDAT_FHD_MAGIC, version, fnum, (unsigned)kNativeCount, hx);
+        return {};
+    }
     const uint32_t size = ReadWord(catalog, 8);
     if (size < sizeof(CDDAT_HEADER) || size > catalog.size())
+    {
+        SDL_Log("ReiPan slps: ZERO3.FHD size field bad (size=%u, file=%zu)", size, catalog.size());
         return {};
+    }
     const uint32_t sizes = ReadWord(catalog, 0x10);
     const uint32_t labels = ReadWord(catalog, 0x14);
     const uint32_t stored = ReadWord(catalog, 0x18);
@@ -408,7 +437,11 @@ std::vector<File> NativeFiles(const Bytes &catalog)
     if (!fits(sizes, kNativeCount * 4) || !fits(labels, kNativeCount) ||
         !fits(stored, kNativeCount * 4) || !fits(names, kNativeCount * 8) ||
         !fits(sectors, kNativeCount * 4))
+    {
+        SDL_Log("ReiPan slps: ZERO3.FHD table offsets out of range (size_tbl=%u ext_lbl=%u cmp_tbl=%u name_tbl=%u lba_tbl=%u size=%u)",
+                sizes, labels, stored, names, sectors, size);
         return {};
+    }
     const char *string_data = reinterpret_cast<const char *>(catalog.data());
     std::vector<File> files(kNativeCount);
     for (size_t i = 0; i < files.size(); ++i)
@@ -418,7 +451,10 @@ std::vector<File> NativeFiles(const Bytes &catalog)
         if (folder >= size || name >= size ||
             std::memchr(string_data + folder, 0, size - folder) == nullptr ||
             std::memchr(string_data + name, 0, size - name) == nullptr)
+        {
+            SDL_Log("ReiPan slps: ZERO3.FHD name_tbl entry %zu bad (folder=%u name=%u size=%u)", i, folder, name, size);
             return {};
+        }
         files[i] = {string_data + folder, string_data + name,
                     ReadWord(catalog, sizes + i * 4), ReadWord(catalog, stored + i * 4),
                     ReadWord(catalog, sectors + i * 4), catalog[labels + i]};
