@@ -413,13 +413,13 @@ std::vector<File> NativeFiles(const Bytes &catalog)
     const uint32_t magic = ReadWord(catalog, 0);
     const uint32_t version = ReadWord(catalog, 4);
     const uint32_t fnum = ReadWord(catalog, 0x0c);
-    if (magic != CDDAT_FHD_MAGIC || version != 100 || fnum != kNativeCount)
+    if (magic != CDDAT_FHD_MAGIC || version != 100 ||
+        (fnum != kNativeCount && fnum != uint32_t(CD_FILE_DAT_NUM)))
     {
         hex16(hx, 16);
-        SDL_Log("ReiPan slps: ZERO3.FHD header mismatch: magic=0x%08x (want 0x%08x) version=%u (want 100) file_num=%u (want %u) bytes=[%s]",
-                magic, (uint32_t)CDDAT_FHD_MAGIC, version, fnum, (unsigned)kNativeCount, hx);
-        if (fnum == 7724u)
-            SDL_Log("ReiPan slps: this ZERO3.FHD is the EU/PAL disc SLES-538.25 (7724 files); this Chinese build needs the Japanese SLPS-255.44 disc (7324 files)");
+        SDL_Log("ReiPan slps: ZERO3.FHD header mismatch: magic=0x%08x (want 0x%08x) version=%u (want 100) file_num=%u (want %u or %u) bytes=[%s]",
+                magic, (uint32_t)CDDAT_FHD_MAGIC, version, fnum, (unsigned)kNativeCount,
+                (unsigned)CD_FILE_DAT_NUM, hx);
         return {};
     }
     const uint32_t size = ReadWord(catalog, 8);
@@ -436,16 +436,16 @@ std::vector<File> NativeFiles(const Bytes &catalog)
     const auto fits = [size](uint32_t offset, size_t length) {
         return offset >= sizeof(CDDAT_HEADER) && Fits(size, offset, length);
     };
-    if (!fits(sizes, kNativeCount * 4) || !fits(labels, kNativeCount) ||
-        !fits(stored, kNativeCount * 4) || !fits(names, kNativeCount * 8) ||
-        !fits(sectors, kNativeCount * 4))
+    if (!fits(sizes, fnum * 4) || !fits(labels, fnum) ||
+        !fits(stored, fnum * 4) || !fits(names, fnum * 8) ||
+        !fits(sectors, fnum * 4))
     {
         SDL_Log("ReiPan slps: ZERO3.FHD table offsets out of range (size_tbl=%u ext_lbl=%u cmp_tbl=%u name_tbl=%u lba_tbl=%u size=%u)",
                 sizes, labels, stored, names, sectors, size);
         return {};
     }
     const char *string_data = reinterpret_cast<const char *>(catalog.data());
-    std::vector<File> files(kNativeCount);
+    std::vector<File> files(fnum);
     for (size_t i = 0; i < files.size(); ++i)
     {
         uint32_t folder = ReadWord(catalog, names + i * 8);
@@ -751,6 +751,62 @@ bool Load(const FileRegion &catalog, const FileRegion &archive,
         SDL_Log("ReiPan slps: IMG_BD.BIN too small / archive incomplete (native files need %llu bytes)",
                 (unsigned long long)used);
         return false;
+    }
+
+    // The converted NTSC/PC disc (7724 native entries, i.e. native indices are the
+    // engine's own CD_FILE_DAT numbers). Its IMG_BD.BIN already carries the
+    // Chinese-converted msg/subtitle/font/caption at those indices, so mount them
+    // straight through instead of rebuilding the 7324 -> 7724 mapping.
+    if (native.size() == size_t(CD_FILE_DAT_NUM))
+    {
+        const File &msg_n = native[MSG_OBJ];
+        const File &sub_n = native[SUBTITLE_OBJ];
+        const File &fnt_n = native[FONT_TEX_PK4];
+        const File &cap_n = native[CAPTION_PHF];
+        if (SDL_strcasecmp(msg_n.name, "reipan_msg.obj") != 0 ||
+            SDL_strcasecmp(sub_n.name, "reipan_subtitle.obj") != 0 ||
+            SDL_strcasecmp(fnt_n.name, "font_tex.pk4") != 0)
+        {
+            SDL_Log("ReiPan slps: 7724-file image is not the expected converted CHS set "
+                    "(msg='%s' subtitle='%s' font='%s')",
+                    msg_n.name ? msg_n.name : "?", sub_n.name ? sub_n.name : "?",
+                    fnt_n.name ? fnt_n.name : "?");
+            return false;
+        }
+        constexpr size_t messageLimit = FONT_TEX_ADRS - MSG_DATA_ADRS;
+        Bytes messages = ReadMember(archive, msg_n, messageLimit - 15);
+        Bytes subtitles = ReadMember(archive, sub_n, kMetadataLimit);
+        Bytes caption = ReadMember(archive, cap_n, kMetadataLimit);
+        Bytes widths = FontWidths(elf);
+        if (widths.empty() || messages.empty() || subtitles.empty() || caption.empty())
+        {
+            SDL_Log("ReiPan slps: 7724 converted disc parts unreadable "
+                    "(widths=%zu msg=%zu sub=%zu cap=%zu)",
+                    widths.size(), messages.size(), subtitles.size(), caption.size());
+            return false;
+        }
+        if (!HasMessageTable(messages))
+        {
+            SDL_Log("ReiPan slps: 7724 reipan_msg.obj has no recognizable message table (%zu bytes)",
+                    messages.size());
+            return false;
+        }
+        if (!HasChineseFont(ReadMember(archive, fnt_n, 1u << 20)))
+        {
+            SDL_Log("ReiPan slps: 7724 font_tex.pk4 has no usable Chinese font atlas");
+            return false;
+        }
+        if (archiveUsed != nullptr)
+            *archiveUsed = used;
+        if (!mount)
+            return true;
+        Bytes catalog_bytes = fhd;
+        mounted = {std::move(catalog_bytes), std::move(widths), std::move(caption),
+                   std::move(messages), std::move(subtitles)};
+        for (size_t i = 0; i < mounted.size(); ++i)
+            ReiPan_FileMapMemory(kVirtualPaths[i], mounted[i].data(), mounted[i].size());
+        SDL_Log("ReiPan: mounted converted 7724 SLPS_255.44 Chinese game data");
+        return true;
     }
 
     const File &message_file = native[kMessageId];
