@@ -3160,12 +3160,21 @@ void DrawMainMenuBar()
         ImGui::Separator();
         ImGui::Text(UiText("Version: %s"), REIPAN_RELEASE_VERSION);
         ImGui::Text(UiText("Author: %s"), REIPAN_PROJECT_AUTHOR);
+        ImGui::TextUnformatted(UiText("Android port & build: Karune"));
         ImGui::TextLinkOpenURL(UiText("GitHub repository"), REIPAN_PROJECT_URL);
         if (ImGui::Button(UiText("Copy version to clipboard")))
         {
             ImGui::SetClipboardText(REIPAN_RELEASE_VERSION);
         }
         ImGui::EndMenu();
+    }
+
+    /* Touch devices have no F1 key: a close button right after Info dismisses
+     * this debug bar (the virtual pad stays fully hidden while it is up). */
+    ImGui::SameLine();
+    if (ImGui::Button("关闭 ✕##close_main_bar"))
+    {
+        g_show_main_menu_bar = false;
     }
 
     /* Mouse look captures the pointer, so it waits while this bar is up. */
@@ -3183,26 +3192,6 @@ void DrawMainMenuBar()
         }
     }
 
-    /* Touch devices have no F1 key: a close button at the right end dismisses
-     * this debug bar (and the virtual pad can stay fully hidden while it is up). */
-    {
-        const char *close_txt = "关闭 ✕";
-        const float bw = ImGui::CalcTextSize(close_txt).x
-                       + ImGui::GetStyle().FramePadding.x * 2.0f;
-        const float right = ImGui::GetWindowWidth() - bw - 8.0f;
-        if (right > ImGui::GetCursorPosX())
-        {
-            ImGui::SameLine(right);
-        }
-        else
-        {
-            ImGui::SameLine();
-        }
-        if (ImGui::Button("关闭 ✕##close_main_bar"))
-        {
-            g_show_main_menu_bar = false;
-        }
-    }
     ImGui::EndMainMenuBar();
 }
 

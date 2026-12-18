@@ -4,6 +4,7 @@
     {"Info", "信息"},
     {"Version: %s", "版本：%s"},
     {"Author: %s", "作者：%s"},
+    {"Android port & build: Karune", "安卓移植与编译：Karune"},
     {"GitHub repository", "GitHub 仓库"},
     {"Copy version to clipboard", "复制版本号"},
     {"Display", "显示"},
