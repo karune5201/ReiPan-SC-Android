@@ -418,6 +418,8 @@ std::vector<File> NativeFiles(const Bytes &catalog)
         hex16(hx, 16);
         SDL_Log("ReiPan slps: ZERO3.FHD header mismatch: magic=0x%08x (want 0x%08x) version=%u (want 100) file_num=%u (want %u) bytes=[%s]",
                 magic, (uint32_t)CDDAT_FHD_MAGIC, version, fnum, (unsigned)kNativeCount, hx);
+        if (fnum == 7724u)
+            SDL_Log("ReiPan slps: this ZERO3.FHD is the EU/PAL disc SLES-538.25 (7724 files); this Chinese build needs the Japanese SLPS-255.44 disc (7324 files)");
         return {};
     }
     const uint32_t size = ReadWord(catalog, 8);
