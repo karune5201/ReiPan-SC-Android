@@ -506,6 +506,39 @@ if(REIPAN_RMLUI_FONT_FILES)
     list(APPEND REIPAN_ANDROID_FONT_DEPENDS ${REIPAN_RMLUI_FONT_FILES})
 endif()
 
+# Optional: bundle the game itself into the APK's assets/binary so the build is
+# self-contained (the runtime prefers assets/binary over the media folder).  The
+# files are STORED, not compressed, because the loader reads them by their byte
+# range inside the APK (see reiPan_paths.cpp MountSlpsRootFromAssets).  Point
+# REIPAN_ANDROID_GAME_DIR at a folder of IMG_BD.BIN + ZERO3.FHD + SLPS_255.44 (or
+# a .iso), or drop them in android/assets_binary/.  Leave it empty to ship a
+# game-less APK that reads from Android/media/<package>/binary instead.
+set(REIPAN_ANDROID_GAME_DIR "" CACHE PATH
+        "Folder of game files to bundle into the APK assets/binary (stored uncompressed).")
+set(_reipan_game_src "${REIPAN_ANDROID_GAME_DIR}")
+if(NOT _reipan_game_src AND EXISTS "${CMAKE_SOURCE_DIR}/android/assets_binary")
+    set(_reipan_game_src "${CMAKE_SOURCE_DIR}/android/assets_binary")
+endif()
+set(REIPAN_ANDROID_GAME_COPY_COMMANDS)
+set(REIPAN_ANDROID_GAME_ZIP_COMMANDS)
+set(REIPAN_ANDROID_GAME_DEPENDS)
+if(_reipan_game_src AND EXISTS "${_reipan_game_src}")
+    list(APPEND REIPAN_ANDROID_GAME_COPY_COMMANDS
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "assets/binary"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory
+                    "${_reipan_game_src}"
+                    "assets/binary")
+    list(APPEND REIPAN_ANDROID_GAME_ZIP_COMMANDS
+            COMMAND "${ZIP_BIN}" -0 -u -r -q
+                    "${REIPAN_ANDROID_UNALIGNED_APK}"
+                    "assets/binary")
+    file(GLOB _reipan_game_files "${_reipan_game_src}/*")
+    list(APPEND REIPAN_ANDROID_GAME_DEPENDS ${_reipan_game_files})
+    message(STATUS "ReiPan: bundling game files from ${_reipan_game_src} into APK assets/binary (stored)")
+else()
+    message(STATUS "ReiPan: no bundled game files; APK will read from Android/media/<package>/binary")
+endif()
+
 add_custom_command(
         OUTPUT "${REIPAN_ANDROID_UNALIGNED_APK}"
         COMMAND "${CMAKE_COMMAND}" -E remove_directory "lib"
@@ -538,9 +571,13 @@ add_custom_command(
                 "${CMAKE_SOURCE_DIR}/resources"
                 "assets/resources"
         ${REIPAN_ANDROID_FONT_COMMANDS}
+        ${REIPAN_ANDROID_GAME_COPY_COMMANDS}
         COMMAND "${ZIP_BIN}" -u -r -q
                 "${REIPAN_ANDROID_UNALIGNED_APK}"
                 "assets"
+                -x
+                "assets/binary/*"
+        ${REIPAN_ANDROID_GAME_ZIP_COMMANDS}
         DEPENDS
                 ReiPan-apk-linked
                 ReiPan-dex
@@ -548,6 +585,7 @@ add_custom_command(
                 SDL3::SDL3-shared
                 ${REIPAN_ANDROID_EXTRA_LIB_DEPENDS}
                 ${REIPAN_ANDROID_FONT_DEPENDS}
+                ${REIPAN_ANDROID_GAME_DEPENDS}
                 compile_shaders
         WORKING_DIRECTORY "${REIPAN_ANDROID_APK_WORK_DIR}"
         VERBATIM)

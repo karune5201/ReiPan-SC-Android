@@ -5,6 +5,7 @@
 #include <SDL3/SDL_iostream.h>
 
 #include <cstring>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -54,6 +55,33 @@ void ReiPan_FileMapRegion(const char *name, const char *host_path, uint64_t offs
 void ReiPan_FileMapMemory(const char *name, const void *bytes, size_t size)
 {
     SetRegion({name, {}, 0, size, bytes});
+}
+
+int ReiPan_FileRegionInfo(const char *name, char *host_path, size_t host_size,
+                          uint64_t *offset, uint64_t *size)
+{
+    if (name == 0)
+    {
+        return 0;
+    }
+    const Region *region = FindRegion(name);
+    if (region == nullptr || region->bytes != nullptr)
+    {
+        return 0;
+    }
+    if (host_path != 0 && host_size != 0)
+    {
+        std::snprintf(host_path, host_size, "%s", region->host_path.c_str());
+    }
+    if (offset != 0)
+    {
+        *offset = region->offset;
+    }
+    if (size != 0)
+    {
+        *size = region->size;
+    }
+    return 1;
 }
 
 int ReiPan_FileReadAt(const char *host_path, uint64_t offset, void *buf, size_t size)

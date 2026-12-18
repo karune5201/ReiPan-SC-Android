@@ -48,6 +48,15 @@
 #include <cstdlib>
 #include <cstring>
 
+#if defined(__ANDROID__)
+#include <SDL3/SDL_system.h>
+
+#include <android/asset_manager.h>
+#include <android/asset_manager_jni.h>
+#include <jni.h>
+#include <unistd.h>
+#endif
+
 namespace
 {
 
@@ -65,9 +74,14 @@ bool IsSlash(char ch)
     return ch == '/' || ch == '\\';
 }
 
-/* Existence through SDL, so an APK asset and a real file both answer. */
+/* Existence through reipan_file first (so a mapped region -- an APK asset read
+ * by byte range -- answers), then SDL for a plain file. */
 bool FileExists(const std::string &path)
 {
+    if (ReiPan_FileSize(path.c_str()) >= 0)
+    {
+        return true;
+    }
     SDL_IOStream *io = SDL_IOFromFile(path.c_str(), "rb");
     if (io == nullptr)
     {
@@ -554,9 +568,23 @@ int FindGameInImage(const std::string &path, std::vector<ReiPanIso9660::Entry> *
         return REIPAN_GAMEFILE_OTHER_RELEASE;
     if (mount)
     {
+        /* When `path` is itself a reipan_file region (a disc image bundled in
+         * the APK), the disc's files must be mapped out of the real host file
+         * that region lives in, at region_offset + entry.offset.  For an
+         * ordinary host image this leaves disc_host == path and base == 0. */
+        char       disc_host_buf[4096];
+        const char *disc_host = path.c_str();
+        uint64_t   disc_base = 0;
+        uint64_t   disc_size = 0;
+        if (ReiPan_FileRegionInfo(path.c_str(), disc_host_buf, sizeof(disc_host_buf),
+                                  &disc_base, &disc_size))
+        {
+            disc_host = disc_host_buf;
+        }
+
         constexpr uint64_t sector = 2048;
         const uint64_t archive_size = std::max(archive.size, (used + sector - 1) / sector * sector);
-        ReiPan_FileMapRegion("disc:/IMG_BD.BIN", path.c_str(), archive.offset,
+        ReiPan_FileMapRegion("disc:/IMG_BD.BIN", disc_host, disc_base + archive.offset,
                              std::min(archive_size, end - archive.offset));
         for (const auto &entry : entries)
         {
@@ -565,7 +593,7 @@ int FindGameInImage(const std::string &path, std::vector<ReiPanIso9660::Entry> *
                 continue;
             if (SDL_strcasecmp(entry.name.c_str(), "IMG_BD.BIN") != 0)
                 ReiPan_FileMapRegion((kDiscPrefix + entry.name).c_str(),
-                                     path.c_str(), entry.offset, entry.size);
+                                     disc_host, disc_base + entry.offset, entry.size);
             g_disc_files.push_back(entry.name);
         }
         g_playing_from_disc = true;
@@ -723,6 +751,184 @@ bool MountSlpsRoot(const std::string &dir)
     }
     return false;
 }
+
+#if defined(__ANDROID__)
+/* The game bundled inside the APK's assets/binary.  Android hands a native
+ * process no path it can open for an asset, but it can report a stored asset's
+ * byte range within the APK file.  We register that range as a reipan_file
+ * region under the virtual root "apk:/binary/", and the ordinary loader then
+ * reads through it exactly as it reads a folder or a disc image.  Only stored
+ * (uncompressed) assets have a byte range, so the APK must store assets/binary
+ * uncompressed (see tools/inject_assets_binary.sh). */
+struct AndroidAssetGame
+{
+    AAssetManager          *mgr = nullptr;
+    std::string             apk_path;
+    std::vector<std::string> names; /* file names directly under assets/binary */
+};
+
+bool QueryAssetGame(AndroidAssetGame *out)
+{
+    JNIEnv *env      = static_cast<JNIEnv *>(SDL_GetAndroidJNIEnv());
+    jobject activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (env == nullptr || activity == nullptr)
+        return false;
+
+    jclass type = env->GetObjectClass(activity);
+    if (type == nullptr)
+        return false;
+
+    /* The APK path, so we can open stored assets by their byte range ourselves. */
+    jmethodID get_app_info = env->GetMethodID(
+            type, "getApplicationInfo", "()Landroid/content/pm/ApplicationInfo;");
+    jobject app_info = get_app_info ? env->CallObjectMethod(activity, get_app_info) : nullptr;
+    if (env->ExceptionCheck()) { env->ExceptionClear(); app_info = nullptr; }
+    if (app_info != nullptr)
+    {
+        jclass ai_type = env->GetObjectClass(app_info);
+        jfieldID source = ai_type ? env->GetFieldID(ai_type, "sourceDir", "Ljava/lang/String;") : nullptr;
+        if (source != nullptr)
+        {
+            jstring s = static_cast<jstring>(env->GetObjectField(app_info, source));
+            if (s != nullptr)
+            {
+                const char *chars = env->GetStringUTFChars(s, nullptr);
+                if (chars != nullptr)
+                {
+                    out->apk_path = chars;
+                    env->ReleaseStringUTFChars(s, chars);
+                }
+                env->DeleteLocalRef(s);
+            }
+        }
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (ai_type) env->DeleteLocalRef(ai_type);
+        env->DeleteLocalRef(app_info);
+    }
+
+    /* The AssetManager, to enumerate and measure assets/binary. */
+    jmethodID get_assets = env->GetMethodID(
+            type, "getAssets", "()Landroid/content/res/AssetManager;");
+    jobject assets = get_assets ? env->CallObjectMethod(activity, get_assets) : nullptr;
+    if (env->ExceptionCheck()) { env->ExceptionClear(); assets = nullptr; }
+    if (assets != nullptr)
+    {
+        out->mgr = AAssetManager_fromJava(env, assets);
+        env->DeleteLocalRef(assets);
+    }
+    env->DeleteLocalRef(type);
+
+    if (out->mgr == nullptr || out->apk_path.empty())
+        return false;
+
+    AAssetDir *dir = AAssetManager_openDir(out->mgr, "binary");
+    if (dir == nullptr)
+        return false;
+    for (const char *name = AAssetDir_getNextFileName(dir); name != nullptr;
+         name = AAssetDir_getNextFileName(dir))
+    {
+        out->names.emplace_back(name);
+    }
+    AAssetDir_close(dir);
+    return !out->names.empty();
+}
+
+bool HasAsset(const AndroidAssetGame &game, const char *name)
+{
+    for (const std::string &n : game.names)
+        if (SDL_strcasecmp(n.c_str(), name) == 0)
+            return true;
+    return false;
+}
+
+std::string FindIsoAsset(const AndroidAssetGame &game)
+{
+    for (const std::string &n : game.names)
+    {
+        const size_t length = n.size();
+        if (length > 4 && SDL_strcasecmp(n.c_str() + length - 4, ".iso") == 0)
+            return n;
+    }
+    return std::string();
+}
+
+/* Register one stored asset (under assets/binary) as region `region_name`.
+ * Fails when the asset is compressed: it then has no byte range in the APK. */
+bool MapAssetRegion(AndroidAssetGame *game, const char *name, const std::string &region_name)
+{
+    AAsset *asset = AAssetManager_open(game->mgr,
+                                       (std::string("binary/") + name).c_str(),
+                                       AASSET_MODE_RANDOM);
+    if (asset == nullptr)
+        return false;
+    off_t start = 0;
+    off_t length = 0;
+    int   fd = AAsset_openFileDescriptor(asset, &start, &length);
+    AAsset_close(asset);
+    if (fd < 0)
+    {
+        SDL_Log("ReiPan paths: asset binary/%s is compressed; it must be stored "
+                "uncompressed to be read", name);
+        return false;
+    }
+    ::close(fd);
+    ReiPan_FileMapRegion(region_name.c_str(), game->apk_path.c_str(),
+                         (uint64_t)start, (uint64_t)length);
+    return true;
+}
+
+/* Set/clear nothing on failure: returns the virtual root ("apk:/binary/") when
+ * a playable game was found and mounted from the APK, or empty otherwise. */
+std::string MountSlpsRootFromAssets()
+{
+    AndroidAssetGame game;
+    if (!QueryAssetGame(&game))
+    {
+        SDL_Log("ReiPan paths: no game bundled in APK assets/binary");
+        return std::string();
+    }
+
+    const std::string root = "apk:/binary/";
+
+    if (HasAsset(game, "IMG_BD.BIN") && HasAsset(game, "ZERO3.FHD") &&
+        HasAsset(game, "SLPS_255.44"))
+    {
+        if (MapAssetRegion(&game, "IMG_BD.BIN", root + "IMG_BD.BIN") &&
+            MapAssetRegion(&game, "ZERO3.FHD", root + "ZERO3.FHD") &&
+            MapAssetRegion(&game, "SLPS_255.44", root + "SLPS_255.44"))
+        {
+            const int rc = FindGameBeside(root + "IMG_BD.BIN", root, true);
+            SDL_Log("ReiPan paths: bundled extracted game in APK => FindGameBeside=%d", rc);
+            if (rc == REIPAN_GAMEFILE_OK)
+            {
+                g_slps_ready = true;
+                return root;
+            }
+        }
+    }
+
+    const std::string iso = FindIsoAsset(game);
+    if (!iso.empty())
+    {
+        const std::string iso_region = root + iso;
+        if (MapAssetRegion(&game, iso.c_str(), iso_region))
+        {
+            const int rc = FindGameInImage(iso_region, nullptr, true);
+            SDL_Log("ReiPan paths: bundled ISO %s in APK => FindGameInImage=%d",
+                    iso.c_str(), rc);
+            if (rc == REIPAN_GAMEFILE_OK)
+            {
+                g_slps_ready = true;
+                return root;
+            }
+        }
+    }
+
+    SDL_Log("ReiPan paths: APK assets/binary present but no playable game "
+            "(need IMG_BD.BIN + ZERO3.FHD + SLPS_255.44, or a .iso)");
+    return std::string();
+}
+#endif
 #endif
 
 std::string ComputeDataDir()
@@ -747,6 +953,17 @@ std::string ComputeDataDir()
 #ifdef __ANDROID__
     if (!overridden)
     {
+        /* A game bundled in the APK's assets/binary wins over the media folder,
+         * so a self-contained build plays with nothing to copy. */
+        const std::string asset_root = MountSlpsRootFromAssets();
+        if (!asset_root.empty())
+        {
+            g_data_source = "apk assets/binary";
+            SDL_Log("ReiPan paths: data   = %s  (%s)", asset_root.c_str(),
+                    g_data_source);
+            return asset_root;
+        }
+
         const char *android_binary = ReiPan_AndroidBinaryDir();
         if (android_binary != nullptr && android_binary[0] != '\0')
         {

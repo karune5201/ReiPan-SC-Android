@@ -44,6 +44,13 @@ void ReiPan_FileMapRegion(const char *name, const char *host_path, uint64_t offs
 // Read-only bytes with process lifetime. Register before the first read.
 void ReiPan_FileMapMemory(const char *name, const void *bytes, size_t size);
 
+// Translate a mapped region name into the real file it lives in.  When `name`
+// is a host-file-backed region (ReiPan_FileMapRegion, not memory), writes the
+// backing host path, that region's offset within it, and its size, and returns
+// 1.  Returns 0 for an ordinary path or an in-memory region.
+int ReiPan_FileRegionInfo(const char *name, char *host_path, size_t host_size,
+                          uint64_t *offset, uint64_t *size);
+
 // ---- handle-based stream API (backs fileio.cpp + libcdvd streaming) --------
 
 typedef struct ReiPan_File ReiPan_File;
