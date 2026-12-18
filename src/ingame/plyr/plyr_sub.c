@@ -1563,7 +1563,27 @@ void PlyrMoveDirCtrl(void)
 
     if (ang != 10.0f)
     {
-        GetTrgtRot(gra3dGetCamera()->matCoord[3], ingame_wrk.plyr_wrk->pos, cam_rot, 2);
+        /* PC (stairs fix): steer relative to the camera's actual view axis
+           (matCoord[2] = the direction the camera is aimed along) instead of
+           the camera->player vector. The camera->player vector degenerates
+           whenever the camera ends up almost directly above/below the player
+           (typical while climbing stairs), flipping the derived yaw by ~180
+           degrees and making the player spin in place. matCoord[2] is aimed at
+           the camera's own target, so it stays stable. It equals the
+           camera->player direction when the camera tracks the player (target
+           == player) and is fixed and stable for room cameras. */
+        {
+            const float *cam_fwd = gra3dGetCamera()->matCoord[2];
+            if (cam_fwd[0] * cam_fwd[0] + cam_fwd[2] * cam_fwd[2] > 1.0e-6f)
+            {
+                cam_rot[1] = g3dAtan2f(cam_fwd[0], cam_fwd[2]);
+                RotLimitChk(&cam_rot[1]);
+            }
+            else
+            {
+                GetTrgtRot(gra3dGetCamera()->matCoord[3], ingame_wrk.plyr_wrk->pos, cam_rot, 2);
+            }
+        }
         if (ReiPan_OverShoulderMoveYaw(cam_rot[1], 1, &ots_yaw))
         {
             cam_rot[1] = ots_yaw;

@@ -131,12 +131,13 @@ public final class GameActivity extends SDLActivity {
         lockLandscape();
     }
 
-    /** Force a fixed landscape orientation so the picture never auto-rotates
-     *  (or flips upside down) while the device sensor moves. */
+    /** Allow only the two landscape orientations (sensor landscape): the
+     *  picture may flip between landscape-left and landscape-right but never
+     *  rotates to portrait, so auto-rotation to vertical is disabled. */
     private void lockLandscape() {
         try {
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
-            CrashLog.write("Orientation locked to landscape");
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            CrashLog.write("Orientation locked to sensor landscape");
         } catch (Throwable error) {
             CrashLog.write("Orientation lock failed " + error);
         }
