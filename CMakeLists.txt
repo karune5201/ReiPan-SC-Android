@@ -3,7 +3,7 @@ project(ReiPan-SimplifiedChinese VERSION 1.0.0 LANGUAGES CXX)
 
 set(REIPAN_RELEASE_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 set(REIPAN_PROJECT_AUTHOR "kasumi-ko (霞詩@bilibili)")
-set(REIPAN_PROJECT_URL "https://github.com/kasumi-ko/reipan-simplifiedchinese")
+set(REIPAN_PROJECT_URL "https://github.com/karune5201/ReiPan-SimplifiedChinese")
 configure_file(cmake/reipan_version.h.in generated/reipan_version.h @ONLY)
 
 # PC port of Fatal Frame 3 / Project Zero 3 (SLES_538.25), reconstructed function by

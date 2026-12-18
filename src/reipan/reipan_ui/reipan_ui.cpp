@@ -3172,7 +3172,7 @@ void DrawMainMenuBar()
     /* Touch devices have no F1 key: a close button right after Info dismisses
      * this debug bar (the virtual pad stays fully hidden while it is up). */
     ImGui::SameLine();
-    if (ImGui::Button("关闭 ✕##close_main_bar"))
+    if (ImGui::Button("关闭##close_main_bar"))
     {
         g_show_main_menu_bar = false;
     }

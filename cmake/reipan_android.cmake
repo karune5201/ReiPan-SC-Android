@@ -280,27 +280,21 @@ else()
     set(REIPAN_ANDROID_SDL_JAR_DEPENDS ReiPan-SDL3-jar)
 endif()
 
-set(REIPAN_ANDROID_DEBUG_KEYSTORE
-        "${CMAKE_BINARY_DIR}/ReiPan-debug-keystore_debug.keystore")
-add_custom_command(
-        OUTPUT "${REIPAN_ANDROID_DEBUG_KEYSTORE}"
-        COMMAND "${CMAKE_COMMAND}" -E rm -f
-                "${REIPAN_ANDROID_DEBUG_KEYSTORE}"
-        COMMAND "${KEYTOOL_BIN}" -genkeypair
-                -keystore "${REIPAN_ANDROID_DEBUG_KEYSTORE}"
-                -storepass android
-                -alias androiddebugkey
-                -keypass android
-                -keyalg RSA
-                -keysize 2048
-                -validity 10000
-                -dname "C=US, O=Android, CN=Android Debug"
-                -noprompt
-        VERBATIM)
+# Unified signing key: a fixed keystore committed to the repo so that every
+# build (local and CI) is signed with the SAME certificate. New APKs then
+# install over older installs without needing an uninstall first. Override with
+# -DREIPAN_ANDROID_KEYSTORE=/path/to/your.keystore. The store/key password is
+# "android" (that is what SdlAndroidFunctions' sdl_apk_sign passes).
+set(REIPAN_ANDROID_KEYSTORE "${CMAKE_SOURCE_DIR}/android/reipan-debug.keystore"
+        CACHE FILEPATH "APK signing keystore (store/key password: android)")
+set(REIPAN_ANDROID_DEBUG_KEYSTORE "${REIPAN_ANDROID_KEYSTORE}")
+if(NOT EXISTS "${REIPAN_ANDROID_KEYSTORE}")
+    message(FATAL_ERROR "APK signing keystore not found: ${REIPAN_ANDROID_KEYSTORE}")
+endif()
 add_custom_target(ReiPan-debug-keystore
-        DEPENDS "${REIPAN_ANDROID_DEBUG_KEYSTORE}")
+        DEPENDS "${REIPAN_ANDROID_KEYSTORE}")
 set_property(TARGET ReiPan-debug-keystore PROPERTY OUTPUT
-        "${REIPAN_ANDROID_DEBUG_KEYSTORE}")
+        "${REIPAN_ANDROID_KEYSTORE}")
 
 sdl_android_link_resources(ReiPan-apk-linked
         MANIFEST "${REIPAN_ANDROID_MANIFEST}"
