@@ -690,8 +690,23 @@ bool g_slps_ready = false;
 bool MountSlpsRoot(const std::string &dir)
 {
     const std::string archive = ExistingIsoSpelling(dir + "IMG_BD.BIN");
-    if (!archive.empty() && FindGameBeside(archive, dir, true) == REIPAN_GAMEFILE_OK)
-        return true;
+    if (!archive.empty())
+    {
+        const std::string fhd = ExistingIsoSpelling(dir + "ZERO3.FHD");
+        const std::string boot = ExistingIsoSpelling(dir + "SLPS_255.44");
+        const int64_t a_sz = ReiPan_FileSize(archive.c_str());
+        const int64_t f_sz = fhd.empty() ? -1 : ReiPan_FileSize(fhd.c_str());
+        const int64_t b_sz = boot.empty() ? -1 : ReiPan_FileSize(boot.c_str());
+        const int rc = FindGameBeside(archive, dir, true);
+        SDL_Log("ReiPan paths: extracted game files in %s => IMG_BD.BIN=%lld ZERO3.FHD=%lld SLPS_255.44=%lld ; FindGameBeside=%d (0=ok 1=unreadable 5=bad/missing SLPS or table mismatch 6=no ZERO3.FHD)",
+                dir.c_str(), (long long)a_sz, (long long)f_sz, (long long)b_sz, rc);
+        if (rc == REIPAN_GAMEFILE_OK)
+            return true;
+    }
+    else
+    {
+        SDL_Log("ReiPan paths: no IMG_BD.BIN found in %s", dir.c_str());
+    }
 
     std::vector<std::string> images;
     SDL_EnumerateDirectory(dir.c_str(), [](void *userdata, const char *, const char *name) {

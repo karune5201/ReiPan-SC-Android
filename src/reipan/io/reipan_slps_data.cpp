@@ -703,8 +703,17 @@ bool Load(const FileRegion &catalog, const FileRegion &archive,
     const Bytes elf = ReadRegion(boot, 0, boot.size, kMetadataLimit);
     const std::vector<File> native = NativeFiles(fhd);
     uint64_t used = 0;
-    if (native.empty() || !HasCompleteArchive(archive, native, used))
+    if (native.empty())
+    {
+        SDL_Log("ReiPan slps: ZERO3.FHD not parsed (bad header/name table; fhd=%zu bytes)", fhd.size());
         return false;
+    }
+    if (!HasCompleteArchive(archive, native, used))
+    {
+        SDL_Log("ReiPan slps: IMG_BD.BIN too small / archive incomplete (native files need %llu bytes)",
+                (unsigned long long)used);
+        return false;
+    }
 
     const File &message_file = native[kMessageId];
     const File &subtitle_file = native[kSubtitleId];
@@ -712,14 +721,33 @@ bool Load(const FileRegion &catalog, const FileRegion &archive,
     if (SDL_strcasecmp(message_file.name, "msg.obj") != 0 ||
         SDL_strcasecmp(subtitle_file.name, "subtitle.obj") != 0 ||
         SDL_strcasecmp(font_file.name, "font_tex.pk4") != 0)
+    {
+        SDL_Log("ReiPan slps: unexpected file names at native indices msg='%s' subtitle='%s' font='%s'",
+                message_file.name ? message_file.name : "?",
+                subtitle_file.name ? subtitle_file.name : "?",
+                font_file.name ? font_file.name : "?");
         return false;
+    }
     constexpr size_t messageLimit = FONT_TEX_ADRS - MSG_DATA_ADRS;
     Bytes messages = ReadMember(archive, message_file, messageLimit - 15);
     const Bytes original_subtitles = ReadMember(archive, subtitle_file, kMetadataLimit);
     Bytes widths = FontWidths(elf);
-    if (widths.empty() || !HasMessageTable(messages) ||
-        !HasChineseFont(ReadMember(archive, font_file, 1u << 20)))
+    if (widths.empty())
+    {
+        SDL_Log("ReiPan slps: SLPS_255.44 boot executable unusable (font widths from elf failed; boot=%zu bytes)",
+                elf.size());
         return false;
+    }
+    if (!HasMessageTable(messages))
+    {
+        SDL_Log("ReiPan slps: msg.obj has no recognizable message table (messages=%zu bytes)", messages.size());
+        return false;
+    }
+    if (!HasChineseFont(ReadMember(archive, font_file, 1u << 20)))
+    {
+        SDL_Log("ReiPan slps: font_tex.pk4 has no usable Chinese font atlas");
+        return false;
+    }
 
     std::vector<File> files(CD_FILE_DAT_NUM);
     std::vector<int> host_ids(kNativeCount, -1);
@@ -733,7 +761,11 @@ bool Load(const FileRegion &catalog, const FileRegion &archive,
     }
     Bytes subtitles = SubtitleTable(original_subtitles, native, host_ids);
     if (subtitles.empty())
+    {
+        SDL_Log("ReiPan slps: subtitle.obj table could not be built (original=%zu bytes)",
+                original_subtitles.size());
         return false;
+    }
     if (archiveUsed != nullptr)
         *archiveUsed = used;
     if (!mount)
