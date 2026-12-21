@@ -172,7 +172,8 @@ void ConfirmDialog::Detach()
 }
 
 void ConfirmDialog::Open(const std::string &text, const std::string &note,
-                         std::function<void()> on_yes, std::function<void()> on_no)
+                         std::function<void()> on_yes, std::function<void()> on_no,
+                         bool default_yes)
 {
     if (root_ == nullptr)
     {
@@ -185,7 +186,7 @@ void ConfirmDialog::Open(const std::string &text, const std::string &note,
     SetNote(note);
     on_yes_ = std::move(on_yes);
     on_no_ = std::move(on_no);
-    Select(false);
+    Select(default_yes);
     root_->SetClass("hidden", false);
 }
 

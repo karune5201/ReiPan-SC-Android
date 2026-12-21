@@ -452,7 +452,7 @@
     {"Apply", "应用"},
     {"Borderless fullscreen uses the desktop resolution.", "无边框全屏使用桌面分辨率。"},
     {"Keep these display settings?", "保留新的显示设置？"},
-    {"Reverting in %u seconds.", "%u 秒后还原。"},
+    {"Reverting in %u seconds. Choose Yes to keep them.", "%u 秒内选「是」即保留，否则还原。"},
     {"Could not apply these display settings.", "无法应用这组显示设置。"},
     {"Adjust", "调整"},
     {"Resume", "继续"},

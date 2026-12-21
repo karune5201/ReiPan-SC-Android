@@ -58,9 +58,9 @@ std::string PromptsRml(const Prompt *prompts, int count);
  *       <span id="ID-no" class="confirm-choice selectable">No</span>
  *     </div></div></div>
  *
- * The cursor opens on No; left and right move it, Enter answers and Escape is
- * No.  `on_no` is for a question the game itself is waiting on an answer to;
- * most only need the yes.
+ * The cursor opens on No unless `default_yes` says otherwise; left and right
+ * move it, Enter answers and Escape is No.  `on_no` is for a question the
+ * game itself is waiting on an answer to; most only need the yes.
  */
 class ConfirmDialog final : public Rml::EventListener
 {
@@ -69,7 +69,8 @@ public:
     void Detach();
 
     void Open(const std::string &text, const std::string &note,
-              std::function<void()> on_yes, std::function<void()> on_no = nullptr);
+              std::function<void()> on_yes, std::function<void()> on_no = nullptr,
+              bool default_yes = false);
     void Close();
     void SetNote(const std::string &note);
     bool IsOpen() const;

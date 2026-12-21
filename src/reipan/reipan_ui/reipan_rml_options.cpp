@@ -566,7 +566,7 @@ void CancelDisplayPreview()
 
 void PreviewDisplay(bool window_page, std::function<void()> on_keep = {})
 {
-    constexpr unsigned seconds = 15;
+    constexpr unsigned seconds = 30;
     g_opt.before_preview = CurrentDisplay();
     DisplaySettings target = g_opt.before_preview;
     CopyResolutionPage(target, g_opt.pending_display, window_page);
@@ -605,7 +605,7 @@ void PreviewDisplay(bool window_page, std::function<void()> on_keep = {})
                            if (on_keep)
                                on_keep();
                            ReiPan_ConfigCaptureAndSave();
-                       }, CancelDisplayPreview);
+                       }, CancelDisplayPreview, true);
 }
 
 void UpdateDisplayPreview()
@@ -624,7 +624,9 @@ void UpdateDisplayPreview()
     {
         g_opt.preview_seconds = seconds;
         char buffer[96];
-        SDL_snprintf(buffer, sizeof(buffer), UiText("Reverting in %u seconds."), seconds);
+        SDL_snprintf(buffer, sizeof(buffer),
+                     UiText("Reverting in %u seconds. Choose Yes to keep them."),
+                     seconds);
         g_opt.confirm.SetNote(buffer);
     }
 }
