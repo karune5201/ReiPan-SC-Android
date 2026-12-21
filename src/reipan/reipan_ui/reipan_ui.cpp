@@ -4209,13 +4209,6 @@ void Draw()
 
     HandleAndroidBack();
 
-    /* The overlay menu is in-game only: drop it the moment we are no longer
-     * inside a running game so it never covers the title/menus. */
-    if (!ReiPan_PadBridgeInGame())
-    {
-        g_show_main_menu_bar = false;
-    }
-
     DrawAndroidLogWindow();
 #endif
 

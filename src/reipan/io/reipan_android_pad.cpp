@@ -398,10 +398,10 @@ bool ItemShown(int index, int page)
 {
     if (g_items[index].hidden && !g_edit_mode) return false;
     if ((g_items[index].page_mask & (1u << page)) == 0) return false;
-    /* While the ImGui debug menu bar is open the whole pad hides, including the
-     * 调试 button: the bar itself now carries a close button, so nothing needs to
-     * stay on screen to dismiss it. */
-    if (!g_edit_mode && MikuPan_UiIsMenuOpen() != 0)
+    /* While the ImGui debug menu bar is open the rest of the pad hides, but the
+     * 调试 button itself stays so the bar can be toggled from the pad. */
+    if (!g_edit_mode && MikuPan_UiIsMenuOpen() != 0 &&
+        g_items[index].behavior != B_DEBUG)
     {
         return false;
     }
@@ -472,14 +472,6 @@ bool AnyOverlayOpen()
         || MikuPan_RmlSavePointInputEnabled() != 0;
 }
 
-/* Title photo album / in-game album: the game draws its own pagination, back
- * and confirm buttons and handles the taps through its legacy mouse, so the
- * pad steps out of the way (same as MikuPan). */
-bool IsAlbumScreen()
-{
-    return ReiPan_PadBridgeIsAlbum() != 0;
-}
-
 /* Same precedence as MikuPan: movie first, then "not in a game" -> common,
  * then the pause screen, then the viewfinder, else normal exploration. */
 int CurrentPage()
@@ -508,7 +500,7 @@ bool ControlsShown()
     if (g_edit_mode) return true;
     /* A physical controller is in use: hide the touch controls entirely. */
     if (GamepadConnected()) return false;
-    return !g_pad_used && !AnyOverlayOpen() && !IsAlbumScreen();
+    return !g_pad_used && !AnyOverlayOpen();
 }
 
 /* ------------------------------------------------------------------ */

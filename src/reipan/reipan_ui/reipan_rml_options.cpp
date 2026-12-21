@@ -574,7 +574,7 @@ void CancelDisplayPreview()
 
 void PreviewDisplay(bool window_page, std::function<void()> on_keep = {})
 {
-    constexpr unsigned seconds = 30;
+    constexpr unsigned seconds = 15;
     g_opt.before_preview = CurrentDisplay();
     DisplaySettings target = g_opt.before_preview;
     CopyResolutionPage(target, g_opt.pending_display, window_page);
