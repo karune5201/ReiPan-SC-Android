@@ -544,12 +544,20 @@ bool ApplyDisplay(const DisplaySettings &settings)
 {
     const DisplaySettings active = CurrentDisplay();
     ReiPan_RendererSetWindowMode(settings.window_mode);
+#ifdef __ANDROID__
+    /* Keep the chosen resolution: SDL's Android video driver has no
+     * SetWindowSize, so only record the size instead of failing the apply. */
+    if (active.width != settings.width || active.height != settings.height ||
+        active.window_mode != settings.window_mode)
+        ReiPan_RendererSetWindowedSize(settings.width, settings.height);
+#else
     if (ReiPan_RendererGetWindowMode() != settings.window_mode ||
         ((active.width != settings.width || active.height != settings.height ||
           (active.window_mode != settings.window_mode &&
            settings.window_mode == REIPAN_WINDOW_MODE_WINDOWED)) &&
          !ReiPan_RendererSetWindowedSize(settings.width, settings.height)))
         return false;
+#endif
     ReiPan_RendererSetRenderResolution(settings.render_mode, settings.render_scale);
     return true;
 }
