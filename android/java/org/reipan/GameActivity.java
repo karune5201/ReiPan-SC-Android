@@ -150,6 +150,14 @@ public final class GameActivity extends SDLActivity {
         lockLandscape();
     }
 
+    /** SDL calls this from native when the window is created/resized.  With an
+     *  empty orientation hint and a resizable window SDL asks for FULL_USER,
+     *  which lets Android rotate a tablet to portrait and ignores the manifest.
+     *  The game is landscape-only, so always force sensor landscape instead. */
+    @Override public void setOrientationBis(int w, int h, boolean resizable, String hint) {
+        lockLandscape();
+    }
+
     /** Hide the status bar and navigation bar and keep them hidden, so the
      *  game fills the whole screen (edge-to-edge, swipe-to-reveal only). */
     private void applyImmersiveFullscreen() {
@@ -182,6 +190,7 @@ public final class GameActivity extends SDLActivity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             applyImmersiveFullscreen();
+            lockLandscape();
         }
     }
 
