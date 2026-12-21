@@ -14465,12 +14465,24 @@ bool ReiPan_RendererSetWindowedSize(int width, int height)
             g_windowed_height = change.height;
             change.applied = true;
         }
+#ifdef __ANDROID__
+        /* SDL's Android video driver has no SetWindowSize: SDL_SetWindowSize
+         * would just return SDL_Unsupported.  The window is the screen, so
+         * keep the chosen size and report success rather than failed apply. */
+        else
+        {
+            g_windowed_width = change.width;
+            g_windowed_height = change.height;
+            change.applied = true;
+        }
+#else
         else if (SDL_SetWindowSize(g_window, change.width, change.height))
         {
             SDL_SyncWindow(g_window);
             change.applied = SDL_GetWindowSize(g_window, &g_windowed_width,
                                               &g_windowed_height);
         }
+#endif
     }, &resize);
     return resize.applied;
 }

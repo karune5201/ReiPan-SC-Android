@@ -549,7 +549,14 @@ bool ApplyDisplay(const DisplaySettings &settings)
           (active.window_mode != settings.window_mode &&
            settings.window_mode == REIPAN_WINDOW_MODE_WINDOWED)) &&
          !ReiPan_RendererSetWindowedSize(settings.width, settings.height)))
+    {
+        SDL_Log("ReiPan options: ApplyDisplay refused -- window_mode %d->%d (now %d) "
+                "size %dx%d->%dx%d",
+                active.window_mode, settings.window_mode,
+                ReiPan_RendererGetWindowMode(), active.width, active.height,
+                settings.width, settings.height);
         return false;
+    }
     ReiPan_RendererSetRenderResolution(settings.render_mode, settings.render_scale);
     return true;
 }
@@ -650,6 +657,10 @@ Page DisplayPage()
     Page page{"display", "Display", {}};
     std::vector<Row> &rows = page.rows;
 
+#ifndef __ANDROID__
+    /* Android has one window -- the screen -- so there is no windowed mode
+     * or windowed resolution to offer: SDL's Android video driver has no
+     * SDL_SetWindowSize, and applying one would just report a failure. */
     rows.push_back(Choice(
         "Window", Fixed("A window on the desktop, or the whole screen. Alt+Enter "
                         "switches too."),
@@ -688,6 +699,7 @@ Page DisplayPage()
             g_opt.pending_display.height = sizes[index].height;
         }), [] { return g_opt.pending_display.window_mode == REIPAN_WINDOW_MODE_WINDOWED; }));
     rows.push_back(ApplyDisplayRow(true));
+#endif
     rows.push_back(Choice(
         "Aspect ratio",
         Fixed("Auto fills the window and shows more of the world at the "
@@ -829,11 +841,7 @@ Page DisplayPage()
         HdrActive));
     rows.push_back(Heading(""));
     rows.push_back(RestorePageDefaults([] {
-        const auto &d = ReiPan_ConfigGetDefaults()->renderer;
-        g_opt.pending_display.window_mode = d.window_mode;
-        g_opt.pending_display.width = d.window_width;
-        g_opt.pending_display.height = d.window_height;
-        PreviewDisplay(true, [] {
+        const auto restore_picture = [] {
             const auto &defaults = ReiPan_ConfigGetDefaults()->renderer;
             ReiPan_RendererSetAspectMode(defaults.aspect_mode, defaults.aspect_ratio);
             ReiPan_RendererSetGrade(defaults.grade_brightness, defaults.grade_contrast,
@@ -843,7 +851,16 @@ Page DisplayPage()
             ReiPan_RendererSetHdrPeak(defaults.hdr_peak);
             ReiPan_RendererSetHdrExpansion(defaults.hdr_expansion, defaults.hdr_expansion_knee);
             ReiPan_ConfigCaptureAndSave();
-        });
+        };
+#ifndef __ANDROID__
+        const auto &d = ReiPan_ConfigGetDefaults()->renderer;
+        g_opt.pending_display.window_mode = d.window_mode;
+        g_opt.pending_display.width = d.window_width;
+        g_opt.pending_display.height = d.window_height;
+        PreviewDisplay(true, restore_picture);
+#else
+        restore_picture();
+#endif
     }));
     return page;
 }
