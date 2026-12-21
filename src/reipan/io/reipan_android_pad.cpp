@@ -1087,6 +1087,10 @@ void DrawEditPanel(const ScreenInfo &sc)
         ImVec2{st->ItemSpacing.x, std::max(st->ItemSpacing.y, fs * 0.35f)});
     igSetNextWindowPos(ImVec2{sc.w * 0.5f, 16.0f * ui}, ImGuiCond_Always,
                        ImVec2{0.5f, 0.0f});
+    /* Fixed height with a scrollable body: the panel can be taller than the
+     * screen, and with AlwaysAutoResize there was no way to scroll down to the
+     * bottom of the editor. */
+    const float max_h = sc.h - 32.0f * ui;
     igSetNextWindowSize(ImVec2{w, 0.0f}, ImGuiCond_Always);
     igBegin("##touch_layout_editor", NULL,
             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
@@ -1095,7 +1099,20 @@ void DrawEditPanel(const ScreenInfo &sc)
 
     igText("%s", MikuPan_Translate("Touch Layout Editor"));
     igTextDisabled("%s", MikuPan_Translate("Drag a control to move it. Pinch with two fingers or use the buttons to resize it."));
+    /* Always-visible Save and Exit above the scrolling body, and a scrollable
+     * child for the rest of the controls. */
+    if (igButton(MikuPan_Translate("Save and Exit"), ImVec2{0.0f, 0.0f}))
+    {
+        ReiPan_AndroidPadSetEditMode(0);
+        igEnd();
+        igPopStyleVar(2);
+        return;
+    }
     igSeparator();
+    if (ImGui::BeginChild("##layout_editor_body",
+            ImVec2{0.0f, std::max(80.0f, max_h - (ImGui::GetCursorPosY() + 8.0f * ui))},
+            false, ImGuiWindowFlags_None))
+    {
 
     igText("%s: %s", MikuPan_Translate("Page"), EditPageName(g_edit_page));
     if (igButton(MikuPan_Translate("Previous Page"), ImVec2{0.0f, 0.0f}))
@@ -1183,10 +1200,8 @@ void DrawEditPanel(const ScreenInfo &sc)
         }
     }
     igSeparator();
-    if (igButton(MikuPan_Translate("Save and Exit"), ImVec2{0.0f, 0.0f}))
-    {
-        ReiPan_AndroidPadSetEditMode(0);
     }
+    ImGui::EndChild();
 
     const ImVec2_c pos = igGetWindowPos();
     const ImVec2_c size = igGetWindowSize();
