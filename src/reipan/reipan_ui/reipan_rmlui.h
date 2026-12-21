@@ -57,6 +57,11 @@ void Shutdown();
  * controls -- see WantsInput(). */
 void ProcessEvent(const SDL_Event *event);
 
+/* Back out of the document that holds the controls: an Escape key down and
+ * up into the context, which is what a pad's Triangle sends.  Does nothing
+ * when no document is up.  The Android back gesture asks for this. */
+void BackOut();
+
 /* Once per logical frame, on the game thread: update the documents and record
  * what they draw. */
 void Frame();

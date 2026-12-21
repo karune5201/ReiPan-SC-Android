@@ -293,6 +293,10 @@ typedef struct ReiPan_Config
     int finder_dpad_mode;    /* ReiPan_FinderDpadMode, [input] */
     int left_stick_deadzone;  /* Physical stick radius in percent, [input] */
     int right_stick_deadzone;
+    int interface_scale;     /* UI scale percent, 0 = follow the screen, [ui] */
+    char vulkan_driver[128]; /* Android: a Vulkan driver .so to load for this
+                              * run instead of the system one; "" = the
+                              * system default, [render] vulkan_driver */
 } ReiPan_Config;
 
 #define REIPAN_STICK_DEADZONE_MAX 50

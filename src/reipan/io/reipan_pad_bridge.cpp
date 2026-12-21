@@ -10,6 +10,8 @@
 #include "ingame/plyr/plyr_sub.h"      // PlyrTurnStart (180° turn)
 #include "ingame/plyr/player.h"        // PLYR_WRK (rot[])
 #include "main/gphase.h"               // GetGPhaseCtrl / GPHASE_NODE (phase stack)
+#include "ingame/ingame.h"              // GPhaseCtrlRequest (prioritised phase requests)
+#include "ingame/pause/prg/pause.h"     // IsPauseEnable
 #include "graphics/movie/movie.h"      // MovieCountGet (-1 when no movie plays)
 
 #include "../reipan_ui/reipan_rml_options.h"  // ReiPan_RmlOptionsIsOpen
@@ -116,6 +118,22 @@ int ReiPan_PadBridgeOpenSettings(void)
     if (!ReiPan_PadBridgeInGame())
         return 0;
     return ReiPan_RmlOptionsOpen(REIPAN_RML_OPTIONS_FROM_PAUSE);
+}
+
+int ReiPan_PadBridgeRequestPause(void)
+{
+    // The Android back gesture in play: open the game's own pause screen --
+    // phase 0x2c, the same request the pad's SELECT (PAUSE_GAME) button makes
+    // in ingame.c.  Refused while the phase may not pause (a lock table or a
+    // layout animation running) or when the pause is already on the stack.
+    if (!ReiPan_PadBridgeInGame())
+        return 0;
+    if (StackHasPhase(0x2c))
+        return 0;
+    if (IsPauseEnable() == 0)
+        return 0;
+    GPhaseCtrlRequest(0x2c, 0);
+    return 1;
 }
 
 int ReiPan_PadBridgeToggleDebugBar(void)

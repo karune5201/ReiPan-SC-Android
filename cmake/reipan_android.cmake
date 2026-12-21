@@ -491,6 +491,27 @@ if(REIPAN_ANDROID_LIBCXX_SHARED)
                     "lib/${ANDROID_ABI}/libc++_shared.so")
 endif()
 
+# Optional: a Vulkan driver shared object (e.g. a Mesa Turnip build) to package
+# beside the app's own native libraries.  Settings > Graphics lists it as a
+# Vulkan driver choice; the system driver stays the default.  The player can
+# also drop a driver in the media driver folder without rebuilding.
+set(REIPAN_ANDROID_VULKAN_DRIVER "" CACHE FILEPATH
+        "Android: a libvulkan_*.so driver to package into the APK (empty = none)")
+if(REIPAN_ANDROID_VULKAN_DRIVER)
+    get_filename_component(_reipan_vulkan_driver_name
+            "${REIPAN_ANDROID_VULKAN_DRIVER}" NAME)
+    list(APPEND REIPAN_ANDROID_EXTRA_LIB_COMMANDS
+            COMMAND "${CMAKE_COMMAND}" -E copy
+                    "${REIPAN_ANDROID_VULKAN_DRIVER}"
+                    "lib/${ANDROID_ABI}/${_reipan_vulkan_driver_name}"
+            COMMAND "${ZIP_BIN}" -u -q
+                    "${REIPAN_ANDROID_UNALIGNED_APK}"
+                    "lib/${ANDROID_ABI}/${_reipan_vulkan_driver_name}")
+    list(APPEND REIPAN_ANDROID_EXTRA_LIB_DEPENDS
+            "${REIPAN_ANDROID_VULKAN_DRIVER}")
+    message(STATUS "ReiPan: packaging vulkan driver ${_reipan_vulkan_driver_name}")
+endif()
+
 # The RmlUi UI loads the Crimson Text faces from resources/fonts at runtime
 # (reipan_rmlui.cpp).  They are downloaded to the build tree by rmlui.cmake, not
 # committed under resources/, so stage them into the APK assets alongside the

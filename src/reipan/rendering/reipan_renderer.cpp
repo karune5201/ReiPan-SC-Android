@@ -7,6 +7,7 @@
 #include "../io/reipan_file.h"
 #include "../io/reipan_input.h"
 #include "../io/reipan_android_pad.h"
+#include "../io/reipan_android_driver.h"
 #include "../io/reipan_menu_mouse.h"
 #include "../io/reipan_game_mouse.h"
 #include "../io/reipan_gyro.h"
@@ -10672,6 +10673,31 @@ void CreateWindowAndDevice(void *ok)
 {
     *(bool *)ok = false;
 
+#ifdef __ANDROID__
+    /*  A Vulkan driver the player supplied, instead of the one the system
+     *  ships.  SDL loads the ICD through SDL_HINT_VULKAN_LIBRARY
+     *  (SDL_androidvulkan.c Android_Vulkan_LoadLibrary), which the video
+     *  subsystem reads as it comes up -- so the hint goes in before SDL_Init.
+     *  An empty name is the system driver and needs no hint at all.  */
+    if (reipan_config.vulkan_driver[0] != '\0')
+    {
+        char driver_path[512];
+        if (ReiPan_AndroidDriverResolve(reipan_config.vulkan_driver, driver_path,
+                                        (int)sizeof(driver_path)))
+        {
+            SDL_SetHint(SDL_HINT_VULKAN_LIBRARY, driver_path);
+            SDL_Log("ReiPan android: vulkan driver  = %s", driver_path);
+        }
+        else
+        {
+            SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO,
+                        "ReiPan android: vulkan driver '%s' not found; "
+                        "using the system one",
+                        reipan_config.vulkan_driver);
+        }
+    }
+#endif
+
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD))
     {
         LogSdlError("SDL_Init");
@@ -10713,6 +10739,20 @@ void CreateWindowAndDevice(void *ok)
      * is given, so a fallback would only ask it for the same thing again. */
     g_backend_overridden = SDL_GetHint(SDL_HINT_GPU_DRIVER) != nullptr;
     g_device = CreateClaimedDevice(kBackendInfo[g_backend].driver);
+#ifdef __ANDROID__
+    /*  The player's driver would not start: give the system one the turn
+     *  instead of leaving the window without a device.  SDL caches the
+     *  failed loader in the video device, so the hint has to name the system
+     *  library again before the retry.  */
+    if (g_device == nullptr && reipan_config.vulkan_driver[0] != '\0')
+    {
+        SDL_Log("ReiPan android: the vulkan driver '%s' could not be started; "
+                "using the system one",
+                reipan_config.vulkan_driver);
+        SDL_SetHint(SDL_HINT_VULKAN_LIBRARY, "libvulkan.so");
+        g_device = CreateClaimedDevice(kBackendInfo[g_backend].driver);
+    }
+#endif
     if (g_device == nullptr && g_backend != REIPAN_BACKEND_AUTO &&
         !g_backend_overridden)
     {

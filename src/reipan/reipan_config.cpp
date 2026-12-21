@@ -205,6 +205,8 @@ static constexpr ReiPan_Config kDefaultConfig = {
     /* .finder_dpad_mode = */ REIPAN_FINDER_DPAD_AIM,
     /* .left_stick_deadzone = */ 0,
     /* .right_stick_deadzone = */ 0,
+    /* .interface_scale = */ 0,
+    /* .vulkan_driver = */ "",
 };
 
 ReiPan_Config reipan_config = kDefaultConfig;
@@ -1544,6 +1546,12 @@ static void ConfigLoadOnce(void)
         std::clamp(reipan_config.left_stick_deadzone, 0, REIPAN_STICK_DEADZONE_MAX);
     reipan_config.right_stick_deadzone =
         std::clamp(reipan_config.right_stick_deadzone, 0, REIPAN_STICK_DEADZONE_MAX);
+    ReadInt("ui", "scale", &reipan_config.interface_scale);
+    if (reipan_config.interface_scale != 0)
+        reipan_config.interface_scale =
+            std::clamp(reipan_config.interface_scale, 50, 400);
+    ReadString("render", "vulkan_driver", reipan_config.vulkan_driver,
+               sizeof(reipan_config.vulkan_driver));
     LoadInputBindings();
     ReadTitle(&reipan_config.title, true);
 
@@ -1877,6 +1885,11 @@ int ReiPan_ConfigSave(void)
         ";   uploading them to the emulated GS every frame. 0 re-sends and\n"
         ";   re-hashes them every draw, as the PS2 did -- the A/B.\n"
         "resident_textures = %d\n"
+        "; Android only: a Vulkan driver shared object to load instead of the\n"
+        ";   one the system ships -- a file name in the driver folder beside\n"
+        ";   the game data, or an absolute path. Empty = the system driver.\n"
+        ";   Read at startup. SDL_HINT_VULKAN_LIBRARY is set from it.\n"
+        "vulkan_driver = %s\n"
         "\n"
         "[lighting]\n"
         "; vertex reproduces the PS2 VU1 path; fragment is smoother\n"
@@ -1977,7 +1990,10 @@ int ReiPan_ConfigSave(void)
         "surround_scale = %.3f\n"
         "%s"
         "\n[profiler]\nsummary = %d\nfps_only = %d\n"
-        "\n%s\n%s%s",
+        "\n%s\n%s%s"
+        "\n[ui]\n"
+        "; UI scale in percent, 50..400. 0 follows the screen density.\n"
+        "scale = %d\n",
         reipan_config.paths.data_folder,
         EnumToName(kWindowModes, r->window_mode),
         r->window_width,
@@ -1997,6 +2013,7 @@ int ReiPan_ConfigSave(void)
         (double)r->alpha_cutoff,
         r->resident_meshes,
         r->resident_textures,
+        reipan_config.vulkan_driver,
         EnumToName(kLightingModes, r->lighting_mode),
         r->extra_presents,
         r->interpolate_presents,
@@ -2022,7 +2039,8 @@ int ReiPan_ConfigSave(void)
         reipan_config.profiler_fps_only,
         input_section.c_str(),
         title_section.c_str(),
-        crt_section.c_str());
+        crt_section.c_str(),
+        reipan_config.interface_scale);
     };
 
     std::vector<char> text(4096);
@@ -2248,6 +2266,9 @@ int ReiPan_ConfigRestorePortDefaults(void)
     reipan_config.finder_dpad_mode = kDefaultConfig.finder_dpad_mode;
     reipan_config.left_stick_deadzone = kDefaultConfig.left_stick_deadzone;
     reipan_config.right_stick_deadzone = kDefaultConfig.right_stick_deadzone;
+    reipan_config.interface_scale = kDefaultConfig.interface_scale;
+    SDL_strlcpy(reipan_config.vulkan_driver, kDefaultConfig.vulkan_driver,
+                sizeof(reipan_config.vulkan_driver));
     ReiPan_ConfigApply();
     return ReiPan_ConfigCaptureAndSave();
 }

@@ -1302,6 +1302,26 @@ void ProcessEvent(const SDL_Event *event)
     UpdateControlHold();
 }
 
+void BackOut()
+{
+    if (g_rml.context == nullptr || !WantsInput())
+    {
+        return;
+    }
+    SDL_Event event;
+    SDL_zero(event);
+    event.type = SDL_EVENT_KEY_DOWN;
+    event.key.type = SDL_EVENT_KEY_DOWN;
+    event.key.scancode = SDL_SCANCODE_ESCAPE;
+    event.key.key = SDLK_ESCAPE;
+    event.key.down = true;
+    DispatchEvent(event);
+    event.type = SDL_EVENT_KEY_UP;
+    event.key.type = SDL_EVENT_KEY_UP;
+    event.key.down = false;
+    DispatchEvent(event);
+}
+
 void Frame()
 {
     if (g_rml.context == nullptr)

@@ -143,6 +143,18 @@ public final class GameActivity extends SDLActivity {
         }
     }
 
+    /** The Android back gesture.  Ask the port first: it closes whatever is
+     *  on top (the ImGui debug bar, an RmlUi screen, the pause screen) or
+     *  opens the pause screen while a game is running, and answers on the
+     *  game thread a frame later.  The last press comes back to the system
+     *  through SDL_SendAndroidBackButton(), which finishes the activity. */
+    @Override public void onBackPressed() {
+        if (nativeHandleBackButton()) return;
+        super.onBackPressed();
+    }
+
+    private static native boolean nativeHandleBackButton();
+
     @Override public void onResume() {
         super.onResume();
         /* SDL re-applies its own orientation hint on resume; re-assert the

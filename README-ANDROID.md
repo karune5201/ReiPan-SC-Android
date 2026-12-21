@@ -47,3 +47,9 @@ adb push <解压后的游戏数据> /storage/emulated/0/Android/media/pachisot.r
 - `GameActivity` 里保留了 `openDataFolder()/exportLog()/nativeFolderSelected()`（与参考项目一致的可选功能），当前原生侧未接 SAF 目录选择，因此走的是“媒体目录 + adb push”的固定数据根方案；这些未被调用的方法不影响启动与运行。
 - 触屏虚拟手柄覆盖常见操作（十字/双摇杆/四键/肩键/Start/Select），映射到引擎内置键盘回退表；未做按键布局自定义。
 - minSdk 21，targetSdk 35；仅打 `arm64-v8a`。
+
+## 六、Android 交互补充
+
+- **返回键**：按安卓习惯逐级返回——先关 ImGui 调试菜单，再关 RmlUi 菜单（选项/暂停按 Esc 语义），游戏内则打开暂停界面，都没有才退出。
+- **触控**：Android 上 ImGui 按钮/菜单行按屏幕密度放大（`ImGuiConfigFlags_IsTouchScreen` + FramePadding/ItemSpacing/GrabMinSize 等），显示器设置里有 `UI scale` 百分比可调（0 为随屏幕）。
+- **Vulkan 驱动**：Settings > Graphics > Vulkan driver 可选自备驱动。把 `libvulkan_*.so` 放到 `<media>/driver/`（`/storage/emulated/0/Android/media/pachisot.reipan/driver/`）后重启；构建时也可 `-DREIPAN_ANDROID_VULKAN_DRIVER=/path/libvulkan_xxx.so` 打进 APK。选中后走 `SDL_HINT_VULKAN_LIBRARY`（SDL_Init 前设置），起不来会自动回退系统驱动。Graphics 菜单里另加了 Vertical sync 开关。

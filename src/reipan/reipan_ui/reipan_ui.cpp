@@ -4,6 +4,7 @@
 #include "reipan_ui_locale.h"
 #include "reipan_ui_saves.h"
 #include "reipan_ui_title.h"
+#include "reipan_rmlui.h"
 #include "reipan_version.h"
 #include "../os/reipan_pacing.h"
 #include "../rendering/reipan_renderer.h"
@@ -14,6 +15,8 @@
 #include "../io/reipan_file.h"
 #include "../io/reipan_log.h"
 #include "../io/reipan_android_storage.h"
+#include "../io/reipan_android_back.h"
+#include "../io/reipan_android_driver.h"
 #include "../os/reipan_host.h"
 #include "../reipan_debug.h"
 #include "../debug/reipan_assists.h"
@@ -57,6 +60,7 @@
 #ifdef __ANDROID__
 /* C++ linkage: defined in reipan_pad_bridge.cpp (see reipan_pad_bridge.h). */
 int ReiPan_PadBridgeInGame(void);
+int ReiPan_PadBridgeRequestPause(void);
 #endif
 
 namespace
@@ -2131,6 +2135,36 @@ void DrawDisplaySettingsMenu()
         }
     }
     ImGui::MenuItem("Show log", nullptr, &g_show_log_window);
+    {
+        /* Touch UI scale: 0 follows the screen (the Init default), otherwise
+         * a percentage.  ImGui's style and font are scaled once at start-up
+         * from it, so a change here applies on the next launch. */
+        if (ImGui::MenuItem(UiText("UI scale: automatic"), nullptr,
+                            reipan_config.interface_scale == 0))
+        {
+            reipan_config.interface_scale = 0;
+            ReiPan_ConfigSave();
+        }
+        int scale_pct = reipan_config.interface_scale;
+        if (scale_pct == 0)
+        {
+            int pw = 0, ph = 0;
+            if (g_window != nullptr)
+            {
+                SDL_GetWindowSizeInPixels(g_window, &pw, &ph);
+            }
+            scale_pct = ph > 0
+                            ? (int)(std::clamp((float)ph / 900.0f, 1.0f, 2.5f) * 100.0f)
+                            : 100;
+        }
+        ImGui::SetNextItemWidth(180.0f);
+        if (ImGui::SliderInt(UiText("UI scale (%)"), &scale_pct, 50, 300, "%d"))
+        {
+            reipan_config.interface_scale = scale_pct;
+            ReiPan_ConfigSave();
+        }
+        ImGui::TextDisabled(UiText("  takes effect on restart"));
+    }
 #endif
     ImGui::Separator();
 
@@ -2227,6 +2261,59 @@ void DrawGraphicsSettingsMenu()
         }
     }
     ImGui::Separator();
+
+    {
+        bool vsync = ReiPan_RendererGetVsync() != 0;
+        if (ImGui::Checkbox(UiText("Vertical sync"), &vsync))
+        {
+            ReiPan_RendererSetVsync(vsync ? 1 : 0);
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip(UiText(
+                "Present on the display's refresh.  Off presents each frame "
+                "as soon as it is drawn."));
+        }
+        if (ReiPan_RendererGetVsyncActive() == 0)
+        {
+            ImGui::TextDisabled(UiText("  v-sync off"));
+        }
+    }
+    ImGui::Separator();
+
+#ifdef __ANDROID__
+    ImGui::TextDisabled(UiText("Vulkan driver"));
+    {
+        /* A driver the player put beside the game data (the driver folder)
+         * or, when one was packaged, in the APK's own library folder.  The
+         * chosen name is read at start-up, before SDL brings up the video
+         * subsystem -- SDL_HINT_VULKAN_LIBRARY is set from it. */
+        char names[16 * 96];
+        const int count = ReiPan_AndroidDriverScan(names, (int)sizeof(names[0]),
+                                                   (int)(sizeof(names) / sizeof(names[0])));
+        if (ImGui::MenuItem(UiText("System default"), nullptr,
+                            reipan_config.vulkan_driver[0] == '\0'))
+        {
+            reipan_config.vulkan_driver[0] = '\0';
+            ReiPan_ConfigSave();
+        }
+        for (int i = 0; i < count; i++)
+        {
+            const char *name = names + (size_t)i * sizeof(names[0]);
+            if (ImGui::MenuItem(name, nullptr,
+                                std::strcmp(reipan_config.vulkan_driver, name) == 0))
+            {
+                SDL_strlcpy(reipan_config.vulkan_driver, name,
+                            sizeof(reipan_config.vulkan_driver));
+                ReiPan_ConfigSave();
+            }
+        }
+        ImGui::TextDisabled(UiText(
+            "  drop a driver .so in the driver folder beside the game data"));
+        ImGui::TextDisabled(UiText("  takes effect on restart"));
+    }
+    ImGui::Separator();
+#endif
 
     ImGui::TextDisabled(UiText("Render resolution"));
     {
@@ -3770,6 +3857,10 @@ bool Init(SDL_Window *window, SDL_GPUDevice *device,
         {
             ui_scale = std::clamp((float)pixel_h / 900.0f, 1.0f, 2.5f);
         }
+        if (reipan_config.interface_scale > 0)
+        {
+            ui_scale = (float)reipan_config.interface_scale / 100.0f;
+        }
     }
 #endif
     if (ui_scale != 1.0f)
@@ -3777,6 +3868,32 @@ bool Init(SDL_Window *window, SDL_GPUDevice *device,
         ImGui::GetStyle().ScaleAllSizes(ui_scale);
     }
     const float base_font_px = 16.0f * ui_scale;
+
+#ifdef __ANDROID__
+    /*  A finger is not a mouse.  ImGui's stock metrics are a few pixels of
+     *  padding, sized for a pointer that can hit a 13 px row -- a menu item
+     *  stays about one text line tall and a scrollbar a couple of pixels
+     *  wide.  After the density scale put a floor under everything measured
+     *  in text: a row is at least a fingertip high, a slider's grab is
+     *  wide enough to take hold of, and the touch padding widens what
+     *  responds to a slightly-missed tap.  */
+    ImGuiStyle &touch_style = ImGui::GetStyle();
+    io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
+    touch_style.FramePadding.y =
+        std::max(touch_style.FramePadding.y, base_font_px * 0.55f);
+    touch_style.FramePadding.x =
+        std::max(touch_style.FramePadding.x, base_font_px * 0.50f);
+    touch_style.ItemSpacing.y =
+        std::max(touch_style.ItemSpacing.y, base_font_px * 0.30f);
+    touch_style.ItemInnerSpacing.x =
+        std::max(touch_style.ItemInnerSpacing.x, base_font_px * 0.35f);
+    touch_style.GrabMinSize =
+        std::max(touch_style.GrabMinSize, base_font_px * 1.10f);
+    touch_style.ScrollbarSize =
+        std::max(touch_style.ScrollbarSize, base_font_px * 0.80f);
+    touch_style.TouchExtraPadding =
+        ImVec2(base_font_px * 0.25f, base_font_px * 0.25f);
+#endif
 
     /*  The UI needs a CJK face or every Chinese label -- the on-screen pad
      *  captions among them -- renders as "??".  ChineseFontPath() only answers
@@ -3939,6 +4056,17 @@ bool ProcessEvent(const SDL_Event *event)
         ReiPan_ConfigSave();
 #endif
     }
+#ifdef __ANDROID__
+    /* SDL delivers KEYCODE_BACK as SDL_SCANCODE_AC_BACK when the key event
+     * reaches this far (the Activity's key path).  The gesture path enters
+     * through GameActivity.onBackPressed() instead; both land in the same
+     * one-slot mailbox that Draw() answers. */
+    if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat &&
+        event->key.scancode == SDL_SCANCODE_AC_BACK)
+    {
+        ReiPan_AndroidBackRequest();
+    }
+#endif
 
     switch (event->type)
     {
@@ -4011,6 +4139,47 @@ void BeginFrame()
     UpdateOverlayInputHold();
 }
 
+#ifdef __ANDROID__
+/* The Android back gesture, answered once a frame on the game thread.
+ * GameActivity.onBackPressed() records the press in reipan_android_back.cpp
+ * and returns; the layering is Android's own -- close the topmost thing that
+ * is open -- and only an unanswered press leaves the app. */
+void HandleAndroidBack()
+{
+    if (ReiPan_AndroidBackTake() == 0)
+    {
+        return;
+    }
+    /* 1. The ImGui overlay: the debug bar, or a popup opened from it. */
+    if (g_show_main_menu_bar)
+    {
+        g_show_main_menu_bar = false;
+        return;
+    }
+    if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId |
+                                       ImGuiPopupFlags_AnyPopupLevel))
+    {
+        ImGui::ClosePopupsExceptModals();
+        return;
+    }
+    /* 2. An RmlUi document holds the controls (options, pause): the same
+     *    Escape its own Triangle button sends. */
+    if (ReiPanRml::WantsInput())
+    {
+        ReiPanRml::BackOut();
+        return;
+    }
+    /* 3. A running game: the pause screen -- what the pad's SELECT asks for. */
+    if (ReiPan_PadBridgeRequestPause())
+    {
+        return;
+    }
+    /* 4. Nothing left: hand the press back to the system, which finishes
+     *    the activity. */
+    SDL_SendAndroidBackButton();
+}
+#endif
+
 void Draw()
 {
     if (!g_frame_started)
@@ -4030,6 +4199,8 @@ void Draw()
 #ifdef __ANDROID__
     /* Virtual gamepad, drawn above every window via the foreground list. */
     ReiPan_AndroidPadRender();
+
+    HandleAndroidBack();
 
     /* The overlay menu is in-game only: drop it the moment we are no longer
      * inside a running game so it never covers the title/menus. */
