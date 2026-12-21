@@ -398,10 +398,9 @@ bool ItemShown(int index, int page)
 {
     if (g_items[index].hidden && !g_edit_mode) return false;
     if ((g_items[index].page_mask & (1u << page)) == 0) return false;
-    /* While the ImGui debug menu bar is open the rest of the pad hides, but the
-     * 调试 button itself stays so the bar can be toggled from the pad. */
-    if (!g_edit_mode && MikuPan_UiIsMenuOpen() != 0 &&
-        g_items[index].behavior != B_DEBUG)
+    /* While the ImGui debug menu bar is open the whole pad hides, the 调试
+     * button included; the bar's own close button dismisses it. */
+    if (!g_edit_mode && MikuPan_UiIsMenuOpen() != 0)
     {
         return false;
     }
