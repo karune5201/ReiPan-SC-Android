@@ -713,6 +713,8 @@
     {" SDL_GPU_DRIVER is set and overrides this setting.", "环境变量 SDL_GPU_DRIVER 覆盖了此设置。"},
     {"Match the window, the PS2's own 640x448 times a scale, or the window times a scale.", "可使用窗口大小，或以 PS2 的 640×448 分辨率或窗口大小为基准缩放。"},
     {"Use the window size, PS2 pixel density, or a multiple of the window size. All three follow the selected aspect ratio.", "可按窗口大小、PS2 像素密度或窗口倍率渲染。三档均遵循所选画面比例。"},
+    {"Use the window size, PS2 pixel density, or a multiple of the window size. All three follow the selected aspect ratio. A window-scale multiplier of 1.00 is the same as Match window.", "可按窗口大小、PS2 像素密度或窗口倍率渲染。三档均遵循所选画面比例。倍率 1.00 的「按窗口分辨率缩放」与「匹配窗口」相同。"},
+    {"No changes to apply.", "没有可应用的更改。"},
     {"The multiplier for the mode above. The game is drawn at %dx%d now.", "调整所选模式的倍率，点「应用」预览。当前渲染分辨率为 %d×%d。"},
     {"Multisampling smooths the edges of the world. Costly in scenes full of effects, which read the frame back.", "多重采样可平滑场景边缘，特效密集且需要回读画面的场景开销较大。"},
     {"Anisotropic filtering keeps floors sharp at grazing angles. Close to free.", "各向异性过滤能提高清晰度，尤其是以较低视角看地面时，性能开销很小。"},

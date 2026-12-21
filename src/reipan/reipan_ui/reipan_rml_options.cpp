@@ -558,6 +558,7 @@ void CancelDisplayPreview()
 {
     if (g_opt.preview_deadline == 0)
         return;
+    SDL_Log("ReiPan options: display preview reverted");
     ApplyDisplay(g_opt.before_preview);
     CopyResolutionPage(g_opt.pending_display, CurrentDisplay(), g_opt.preview_window_page);
     g_opt.preview_deadline = 0;
@@ -569,8 +570,18 @@ void PreviewDisplay(bool window_page, std::function<void()> on_keep = {})
     g_opt.before_preview = CurrentDisplay();
     DisplaySettings target = g_opt.before_preview;
     CopyResolutionPage(target, g_opt.pending_display, window_page);
+    SDL_Log("ReiPan options: display preview page=%s mode=%d->%d scale=%.2f->%.2f "
+            "size=%dx%d->%dx%d window_mode=%d->%d",
+            window_page ? "display" : "graphics",
+            g_opt.before_preview.render_mode, target.render_mode,
+            (double)g_opt.before_preview.render_scale, (double)target.render_scale,
+            g_opt.before_preview.width, g_opt.before_preview.height,
+            target.width, target.height,
+            g_opt.before_preview.window_mode, target.window_mode);
     if (target == g_opt.before_preview)
     {
+        SDL_Log("ReiPan options: display preview -- nothing to apply");
+        g_opt.confirm.Open(std::string(Translate("No changes to apply.")), "", nullptr);
         if (on_keep)
             on_keep();
         return;
@@ -579,14 +590,17 @@ void PreviewDisplay(bool window_page, std::function<void()> on_keep = {})
     g_opt.preview_deadline = SDL_GetTicks() + seconds * 1000;
     if (!ApplyDisplay(target))
     {
+        SDL_Log("ReiPan options: display preview -- ApplyDisplay refused");
         CancelDisplayPreview();
         g_opt.confirm.Open(std::string(Translate("Could not apply these display settings.")), "", nullptr);
         return;
     }
     CopyResolutionPage(g_opt.pending_display, CurrentDisplay(), window_page);
     g_opt.preview_seconds = 0;
+    SDL_Log("ReiPan options: display preview applied, waiting for confirmation");
     g_opt.confirm.Open(std::string(Translate("Keep these display settings?")), "",
                        [on_keep = std::move(on_keep)] {
+                           SDL_Log("ReiPan options: display preview confirmed");
                            g_opt.preview_deadline = 0;
                            if (on_keep)
                                on_keep();
@@ -980,7 +994,8 @@ Page GraphicsPage()
     rows.push_back(Choice(
         "Render resolution",
         Fixed("Use the window size, PS2 pixel density, or a multiple of the "
-              "window size. All three follow the selected aspect ratio."),
+              "window size. All three follow the selected aspect ratio. "
+              "A window-scale multiplier of 1.00 is the same as Match window."),
         {"Match window", "Native PS2", "Window scale"},
         [] { return g_opt.pending_display.render_mode; },
         [](int mode) { g_opt.pending_display.render_mode = mode; }));
