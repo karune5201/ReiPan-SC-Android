@@ -2154,7 +2154,7 @@ void DrawDisplaySettingsMenu()
                 SDL_GetWindowSizeInPixels(g_window, &pw, &ph);
             }
             scale_pct = ph > 0
-                            ? (int)(std::clamp((float)ph / 900.0f, 1.0f, 2.5f) * 100.0f)
+                            ? (int)(std::clamp((float)ph / 720.0f, 1.0f, 3.0f) * 100.0f)
                             : 100;
         }
         ImGui::SetNextItemWidth(180.0f);
@@ -3855,7 +3855,7 @@ bool Init(SDL_Window *window, SDL_GPUDevice *device,
         SDL_GetWindowSizeInPixels(window, &pixel_w, &pixel_h);
         if (pixel_h > 0)
         {
-            ui_scale = std::clamp((float)pixel_h / 900.0f, 1.0f, 2.5f);
+            ui_scale = std::clamp((float)pixel_h / 720.0f, 1.0f, 3.0f);
         }
         if (reipan_config.interface_scale > 0)
         {
@@ -3876,23 +3876,30 @@ bool Init(SDL_Window *window, SDL_GPUDevice *device,
      *  wide.  After the density scale put a floor under everything measured
      *  in text: a row is at least a fingertip high, a slider's grab is
      *  wide enough to take hold of, and the touch padding widens what
-     *  responds to a slightly-missed tap.  */
+     *  responds to a slightly-missed tap.  The first pass (0.55x font) was
+     *  still reported as easy to miss, so the floor is now close to a full
+     *  text line per side: a menu row is roughly 3x the glyph height.  */
     ImGuiStyle &touch_style = ImGui::GetStyle();
     io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
     touch_style.FramePadding.y =
-        std::max(touch_style.FramePadding.y, base_font_px * 0.55f);
+        std::max(touch_style.FramePadding.y, base_font_px * 0.95f);
     touch_style.FramePadding.x =
-        std::max(touch_style.FramePadding.x, base_font_px * 0.50f);
+        std::max(touch_style.FramePadding.x, base_font_px * 0.80f);
     touch_style.ItemSpacing.y =
-        std::max(touch_style.ItemSpacing.y, base_font_px * 0.30f);
+        std::max(touch_style.ItemSpacing.y, base_font_px * 0.50f);
     touch_style.ItemInnerSpacing.x =
-        std::max(touch_style.ItemInnerSpacing.x, base_font_px * 0.35f);
+        std::max(touch_style.ItemInnerSpacing.x, base_font_px * 0.50f);
     touch_style.GrabMinSize =
-        std::max(touch_style.GrabMinSize, base_font_px * 1.10f);
+        std::max(touch_style.GrabMinSize, base_font_px * 1.80f);
     touch_style.ScrollbarSize =
-        std::max(touch_style.ScrollbarSize, base_font_px * 0.80f);
+        std::max(touch_style.ScrollbarSize, base_font_px * 1.10f);
     touch_style.TouchExtraPadding =
-        ImVec2(base_font_px * 0.25f, base_font_px * 0.25f);
+        ImVec2(base_font_px * 0.50f, base_font_px * 0.50f);
+    /*  A finger wanders a few pixels between down and up; a mouse click never
+     *  does.  Raise the drag threshold so a slightly-shaken tap still counts
+     *  as a click on the item it started on. */
+    io.MouseDragThreshold =
+        std::max(io.MouseDragThreshold, base_font_px * 0.40f);
 #endif
 
     /*  The UI needs a CJK face or every Chinese label -- the on-screen pad
