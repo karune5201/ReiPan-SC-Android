@@ -2106,10 +2106,6 @@ void DrawDisplaySettingsMenu()
         return;
     }
 
-#ifndef __ANDROID__
-    /* Android has one window: the screen.  There is no windowed mode to pick
-     * and SDL's Android video driver has no SDL_SetWindowSize, so these
-     * choices would only lead to an apply that cannot work. */
     ImGui::TextDisabled(UiText("Window"));
     {
         const int window_mode = ReiPan_RendererGetWindowMode();
@@ -2124,7 +2120,6 @@ void DrawDisplaySettingsMenu()
             ReiPan_RendererSetWindowMode(REIPAN_WINDOW_MODE_BORDERLESS);
         }
     }
-#endif
 #ifdef __ANDROID__
     ImGui::Separator();
     if (ImGui::MenuItem(UiText("Virtual pad layout")))
